@@ -9,7 +9,8 @@
 * баланс ниже начального на 2 % — риск × 0.25, пока не вернётся;
 * **первая сделка за день закрылась по Stop Loss — до полуночи FundedNext проп-сигналов больше нет**
   (после первого стопа результат следующих сделок того дня в среднем отрицательный);
-* тейк — PROP_TP_R стопов, без фиксации части и безубытка (как на проп-счетах автоторговли);
+* стоп — PROP_SL_MULT стопов сигнала, тейк — PROP_TP_R стопов сигнала, без фиксации части и безубытка
+  (как на проп-счетах автоторговли);
 * цель этапа выполнена, а торговых дней не хватает — минимальный лот.
 
 Баланс бот ведёт сам по результатам проп-сигналов, которые подписчик не отклонил; подписчик может в любой момент
@@ -44,6 +45,13 @@ def prop_tp(entry: float, sl: float, tp: float, direction: int, partial_r: float
     if partial_r <= 0 or prop_tp_r <= 0:
         return tp
     return round(entry + direction * abs(entry - sl) * prop_tp_r, 2)
+
+
+def prop_levels(entry: float, sl: float, tp: float, direction: int, partial_r: float, prop_tp_r: float,
+                sl_mult: float = 1.0) -> tuple[float, float]:
+    """Стоп и тейк проп-сделки: стоп — sl_mult стопов сигнала, тейк — prop_tp (PROP_TP_R стопов сигнала)."""
+    dist = abs(entry - sl)
+    return round(entry - direction * dist * sl_mult, 2), prop_tp(entry, sl, tp, direction, partial_r, prop_tp_r)
 
 
 def opposite_trade(trades: list[dict], direction: int) -> dict | None:
@@ -100,6 +108,18 @@ def hit(tr: dict, price: float) -> str | None:
     if d * (price - tr["sl"]) <= 0:
         return "sl"
     if d * (price - tr["tp"]) >= 0:
+        return "tp"
+    return None
+
+
+def hit_range(tr: dict, price: float, high: float, low: float) -> str | None:
+    """Задела ли цена (сейчас или тенью свечей: high/low) стоп или тейк. Оба уровня — стоп (как в бэктесте)."""
+    d = tr["direction"]
+    hi, lo = max(high, price), min(low, price)
+    best, worst = (hi, lo) if d == 1 else (lo, hi)
+    if d * (worst - tr["sl"]) <= 0:
+        return "sl"
+    if d * (best - tr["tp"]) >= 0:
         return "tp"
     return None
 

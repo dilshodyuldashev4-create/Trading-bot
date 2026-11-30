@@ -431,6 +431,7 @@ class App:
                                          prop_dd_pct=config.prop_dd_pct, prop_dd_mult=config.prop_dd_mult,
                                          prop_tp_r=config.prop_tp_r if config.partial_r > 0 else 0.0,
                                          prop_partial=config.prop_partial,
+                                         prop_sl_mult=config.prop_sl_mult if config.partial_r > 0 else 1.0,
                                          max_spread_pct=config.autotrade_max_spread_pct,
                                          spread_wait=config.autotrade_spread_wait,
                                          prop_milestones=config.prop_milestones,
@@ -753,7 +754,10 @@ class App:
     async def broadcast_close(self, s: dict, status: str, price: float) -> None:
         """Итог сигнала — всем участникам бота (подписчикам и тем, у кого доступ закончился)."""
         # что не закрыл брокер по своим SL/TP — закрываем (проп-счета ведут свои SL/TP, кроме стопа и тейка сигнала)
-        self.spawn(self.autotrade_close(s["id"], skip_prop=status in ("be", "rev")))
+        # проп-счета ведут свои SL/TP у брокера: безубыток, разворот и (при стопе шире, PROP_SL_MULT) стоп сигнала
+        # их не закрывают
+        skip = status in ("be", "rev") or (status == "sl" and config.prop_sl_mult > 1)
+        self.spawn(self.autotrade_close(s["id"], skip_prop=skip))
         await self.prop_signal_closed(s, status, price)
         if s.get("prop_only"):   # сигнал только для проп-счетов: подписчикам о нём не писали
             return
@@ -1757,10 +1761,11 @@ class App:
         if await self.ps_day_stopped():
             log.info("prop signal #%s skipped: prop day stopped after a stop loss", s.id)
             return 0
-        sl_dist = abs(s.entry - s.sl)
-        if sl_dist <= 0:
+        if abs(s.entry - s.sl) <= 0:
             return 0
-        tp = ps.prop_tp(s.entry, s.sl, s.tp, s.direction, config.partial_r, config.prop_tp_r)
+        psl, tp = ps.prop_levels(s.entry, s.sl, s.tp, s.direction, config.partial_r, config.prop_tp_r,
+                                 config.prop_sl_mult)
+        sl_dist = abs(s.entry - psl)
         sl_pips, tp_pips = sl_dist / PIP, abs(tp - s.entry) / PIP
         langs = await self.db.user_langs()
         side = "🟢 BUY" if s.direction == 1 else "🔴 SELL"
@@ -1792,13 +1797,13 @@ class App:
                 if s.render is not None:
                     try:
                         images[lot] = await asyncio.to_thread(
-                            s.render, tp=tp, tp1=None, lot=f"LOT {lot:.2f}", sl_note=f"−${fmt_usd(loss)}",
+                            s.render, sl=psl, tp=tp, tp1=None, lot=f"LOT {lot:.2f}", sl_note=f"−${fmt_usd(loss)}",
                             tp_note=f"+${fmt_usd(profit)}")
                     except Exception:  # noqa: BLE001
                         log.exception("prop chart")
             note = (t(lang, "ps_note_goal") if plan["reason"] == "goal" else
                     t(lang, "ps_note_low") if ps.state(sub, **self.ps_cfg())["low_risk"] else "")
-            caption = t(lang, "ps_signal", id=s.id, side=side, entry=f"{s.entry:.2f}", sl=f"{s.sl:.2f}",
+            caption = t(lang, "ps_signal", id=s.id, side=side, entry=f"{s.entry:.2f}", sl=f"{psl:.2f}",
                         tp=f"{tp:.2f}", sl_pips=f"{sl_pips:.0f}", tp_pips=f"{tp_pips:.0f}", lot=f"{lot:.2f}",
                         size=fmt_money(float(sub["size"])), risk_usd=f"${fmt_usd(loss)}",
                         risk_pct=f"{loss / float(sub['size']) * 100:.2f}".rstrip("0").rstrip("."),
@@ -1812,24 +1817,27 @@ class App:
                         _btn(t(lang, "btn_accept"), f"psig:acc:{s.id}"),
                         _btn(t(lang, "btn_decline"), f"psig:dec:{s.id}")]]))
             if await self._send(uid, send_card):
-                await self.db.add_prop_trade(s.id, uid, s.direction, s.entry, s.sl, tp, lot,
+                await self.db.add_prop_trade(s.id, uid, s.direction, s.entry, psl, tp, lot,
                                              getattr(box.get("m"), "message_id", None))
                 sent += 1
             await asyncio.sleep(0.04)
         log.info("prop signal #%s sent to %s users", s.id, sent)
         return sent
 
-    async def prop_check(self, price: float) -> None:
-        """Каждая проверка цены: проп-сделки, которые дошли до своего стопа или тейка, закрываем."""
+    async def prop_check(self, price: float, bars=None) -> None:
+        """Каждая проверка цены: проп-сделки, которые дошли до своего стопа или тейка, закрываем.
+        bars — свежие свечи: стоп и тейк ловим и по тени между опросами цены (как обычные сигналы и бэктест;
+        раньше тейк проп-сделки на тени терялся, а стоп ловился через стоп обычного сигнала)."""
         for tr in await self.db.open_prop_trades():
-            status = ps.hit(tr, price)
+            rng = SignalEngine._range_since(tr, bars) if bars is not None else None
+            status = ps.hit_range(tr, price, *(rng or (price, price)))
             if status:
                 await self.close_prop_trade(tr, status, price)
 
     async def prop_signal_closed(self, s: dict, status: str, price: float) -> None:
         """Обычный сигнал закрылся: по стопу — проп-сделка тоже по стопу (стоп общий); по тейку — тейк проп-сделки
         ближе, значит он уже был; перед новостью — по рынку. Безубыток и разворот проп-сделку не закрывают."""
-        mapped = {"sl": "sl", "tp": "tp", "news": "news"}.get(status)
+        mapped = {"sl": "sl" if config.prop_sl_mult <= 1 else None, "tp": "tp", "news": "news"}.get(status)
         if not mapped:
             return
         try:

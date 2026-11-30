@@ -397,6 +397,7 @@ class AutoTrader:
     # проп-счетах не делаются: по симуляции челленджей (reports/challenge_research.md) с ними хуже
     prop_tp_r: float = 0.0
     prop_partial: bool = False        # True — на проп-счетах так же, как на обычных
+    prop_sl_mult: float = 1.0         # стоп на проп-счёте — во столько раз дальше стопа сигнала (риск в $ тот же)
     # спред у брокера больше max_spread_pct % стопа — ждём до spread_wait секунд, потом сделку не открываем
     max_spread_pct: float = 0.0
     spread_wait: float = 60
@@ -596,9 +597,8 @@ class AutoTrader:
         async def one(acc: dict) -> OpenResult:
             async with sem:
                 try:
-                    td = (sl_dist * self.prop_tp_r if acc.get("prop_plan") and self.prop_tp_r > 0
-                          and not self.prop_partial else tp_dist)
-                    return await self._open_retry(acc, sid, direction, sl_dist, td, strong=strong, size=size)
+                    sd, td = self._prop_dists(acc, sl_dist, tp_dist)
+                    return await self._open_retry(acc, sid, direction, sd, td, strong=strong, size=size)
                 except Exception as e:  # noqa: BLE001
                     log.warning("autotrade open #%s for %s failed: %s", sid, acc["user_id"], e)
                     err = getattr(e, "code", "") or str(e)[:200]
@@ -607,6 +607,13 @@ class AutoTrader:
                     return OpenResult(acc["user_id"], False, error=err, aid=acc["id"], login=acc["login"])
 
         return list(await asyncio.gather(*(one(a) for a in accounts)))
+
+    def _prop_dists(self, acc: dict, sl_dist: float, tp_dist: float) -> tuple[float, float]:
+        """Стоп и тейк сделки (расстояния от входа): на проп-счёте — свои (prop_sl_mult и prop_tp_r стопов сигнала)."""
+        if not acc.get("prop_plan") or self.prop_partial:
+            return sl_dist, tp_dist
+        return (sl_dist * max(1.0, self.prop_sl_mult),
+                sl_dist * self.prop_tp_r if self.prop_tp_r > 0 else tp_dist)
 
     async def _open_retry(self, acc: dict, sid: int, direction: int, sl_dist: float,
                           tp_dist: float, min_lot: bool = False, strong: bool = False,
@@ -809,12 +816,10 @@ class AutoTrader:
                                               float(mine.get("volume") or 0), "open", "")
                 continue
             await self.db.delete_auto_trade(sid, acc["id"])
-            td = abs(tr["tp"] - tr["entry"])
-            if acc.get("prop_plan") and self.prop_tp_r > 0 and not self.prop_partial:
-                td = dist * self.prop_tp_r
+            sd, td = self._prop_dists(acc, dist, abs(tr["tp"] - tr["entry"]))
             size = float(tr.get("size") or 1.0)
             try:
-                res = await self._open_retry(acc, sid, tr["direction"], dist, td, size=size)
+                res = await self._open_retry(acc, sid, tr["direction"], sd, td, size=size)
                 events.append({**tag, "kind": "reopened", "sid": sid, "result": res})
             except Exception as e:  # noqa: BLE001
                 err = getattr(e, "code", "") or str(e)[:200]

@@ -176,7 +176,7 @@ class SignalEngine:
         self.news_pause_min = 0              # пауза новых сигналов вокруг новостей США (0 — выкл.)
         self.news_pause_impact: tuple[str, ...] = ("High",)
         # оценка фона новостей: (данные рынка) → {"bias", "strength", ...} или None; строка в сигнале
-        self.on_price: Optional[Callable[[float], Awaitable[None]]] = None  # каждая проверка цены
+        self.on_price: Optional[Callable[..., Awaitable[None]]] = None  # каждая проверка цены (и свечи, если пришли)
         self.news_bias: Optional[Callable[[str], Awaitable[dict | None]]] = None
         self.news_block = False  # True — не давать сигнал против сильного фона
         # за сколько минут до важной новости США закрывать открытые сделки (0 — не закрывать)
@@ -585,7 +585,13 @@ class SignalEngine:
         if cache:
             # пришли свежие свечи: проверяем, не задела ли цена тейк или стоп тенью между опросами
             # (новые сигналы этой проверкой не затрагиваются — их свечи ещё не начались)
-            await self.check_open(price, cache[min(cache, key=lambda tf: TF_MINUTES[tf])])
+            bars = cache[min(cache, key=lambda tf: TF_MINUTES[tf])]
+            await self.check_open(price, bars)
+            if self.on_price is not None:   # и проп-сделки — по тени свечей, как обычные сигналы и бэктест
+                try:
+                    await self.on_price(price, bars)
+                except Exception:  # noqa: BLE001
+                    log.exception("on_price")
         return result
 
     async def reversal_check(self, d: int, open_keys: set, open_dirs: set) -> int:
@@ -725,7 +731,7 @@ class SignalEngine:
                                                           tp1, tp1_p, part, lang)
                                 + news_line(info, d, lang)
                                 + (news_event_line(ev, self.tz, lang) if news_mode else "")),
-                       lambda **kw: render_signal(df, d, entry, sl, kw.pop("tp", tp), title, tz=self.tz,
+                       lambda **kw: render_signal(df, d, entry, kw.pop("sl", sl), kw.pop("tp", tp), title, tz=self.tz,
                                                   **{"tp1": tp1, **kw}), sl_p, tp_p,
                        strong=side == d and strength == "strong", tp1=tp1, tp1_pips=tp1_p, part=part,
                        prop_only=prop_only, size=size, prop_skip=prop_skip)

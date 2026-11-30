@@ -239,6 +239,13 @@ class AutotradePartialTests(unittest.TestCase):
                 await db.set_prop(1, "2step", "phase1", 10000, "2026-11-16", 10000, 10000)
                 await tr.open_signal(6, 1, 20, 60)
                 self.assertAlmostEqual(api.trades[-1][1]["takeProfit"], 2650.3 + 30)
+                self.assertAlmostEqual(api.trades[-1][1]["stopLoss"], 2650.3 - 20)
+                # стоп шире (PROP_SL_MULT=2) и тейк 2 стопа сигнала: на брокере SL и TP по 40 от входа
+                tr.prop_sl_mult, tr.prop_tp_r = 2.0, 2.0
+                await tr.open_signal(8, 1, 20, 60)
+                self.assertAlmostEqual(api.trades[-1][1]["stopLoss"], 2650.3 - 40)
+                self.assertAlmostEqual(api.trades[-1][1]["takeProfit"], 2650.3 + 40)
+                tr.prop_sl_mult, tr.prop_tp_r = 1.0, 1.5
                 self.assertEqual(await tr.partial_signal(6, 0.5), [])
                 self.assertEqual(await tr.close_signal(6, skip_prop=True), [])
                 self.assertEqual(len(await tr.close_signal(6, only_prop=True)), 1)   # перед NFP / CPI / ФРС
