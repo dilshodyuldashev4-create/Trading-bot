@@ -72,17 +72,53 @@ def parse_transfers(payload: dict, wallet: str) -> list[Transfer]:
     return out
 
 
-def match(orders: list[dict], transfers: list[Transfer], used: set[str]) -> list[tuple[dict, Transfer]]:
-    """Пары (заявка, перевод): сумма совпадает до единицы, перевод не раньше заявки и ещё не засчитан."""
-    pairs, taken = [], set(used)
+def parse_fees(raw: str) -> list[tuple[str, float]]:
+    """«Binance:1,Bybit:1,Кошелёк:0» → [(«Binance», 1.0), …] — комиссия биржи за вывод USDT TRC20."""
+    out = []
+    for part in (raw or "").split(","):
+        name, _, fee = part.rpartition(":")
+        try:
+            if name.strip():
+                out.append((name.strip(), max(0.0, float(fee))))
+        except ValueError:
+            continue
+    return out
+
+
+def _fits(o: dict, tr: Transfer, tol: int) -> bool:
+    return tr.ts >= o["created_ms"] - 60_000 and o["amount"] - tol <= tr.amount <= o["amount"] + tol
+
+
+def match(orders: list[dict], transfers: list[Transfer], used: set[str],
+          tolerance: float = 0.0) -> list[tuple[dict, Transfer]]:
+    """Пары (заявка, перевод), перевод не раньше заявки и ещё не засчитан. Сначала — сумма до цента; потом
+    перевод, который отличается от суммы заявки не больше чем на tolerance USDT (биржа взяла другую комиссию),
+    но только если такая заявка одна — иначе непонятно, чей перевод (тогда подписчик присылает TxID)."""
+    pairs, taken, done = [], set(used), set()
+    trs = sorted(transfers, key=lambda tr: tr.ts)
     for o in sorted(orders, key=lambda o: o["created_ms"]):
-        for tr in sorted(transfers, key=lambda tr: tr.ts):
-            if tr.tx_id in taken or tr.amount != o["amount"] or tr.ts < o["created_ms"] - 60_000:
+        for tr in trs:
+            if tr.tx_id not in taken and tr.amount == o["amount"] and _fits(o, tr, 0):
+                pairs.append((o, tr))
+                taken.add(tr.tx_id)
+                done.add(o["id"])
+                break
+    tol = to_units(tolerance)
+    if tol > 0:
+        for tr in trs:
+            if tr.tx_id in taken:
                 continue
-            pairs.append((o, tr))
-            taken.add(tr.tx_id)
-            break
+            cands = [o for o in orders if o["id"] not in done and _fits(o, tr, tol)]
+            if len(cands) == 1:
+                pairs.append((cands[0], tr))
+                taken.add(tr.tx_id)
+                done.add(cands[0]["id"])
     return pairs
+
+
+def fits_txid(o: dict, tr: Transfer, tolerance: float) -> bool:
+    """Подписчик прислал TxID: перевод после заявки и не меньше суммы заявки минус допуск."""
+    return tr.ts >= o["created_ms"] - 60_000 and tr.amount >= o["amount"] - to_units(tolerance)
 
 
 class TronGrid:

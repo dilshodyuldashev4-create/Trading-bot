@@ -1694,14 +1694,25 @@ USDT_TEXTS: dict[str, dict[str, str]] = {
                        "и точную сумму. После перевода бот сам найдёт его в блокчейне и включит автоторговлю."),
         "btn_usdt": "💵 Оплатить USDT (TRC20)",
         "usdt_order": ("💵 <b>Оплата автоторговли: {days} дней</b>\n\n"
-                       "1️⃣ Переведите <b>ровно</b> эту сумму (до цента, она нужна, чтобы узнать ваш перевод):\n"
-                       "<code>{amount}</code> USDT\n\n"
-                       "2️⃣ Сеть: <b>TRON (TRC20)</b>. Адрес:\n<code>{wallet}</code>\n\n"
+                       "К нам должно прийти: <code>{amount}</code> USDT\n"
+                       "Сеть: <b>TRON (TRC20)</b>. Адрес:\n<code>{wallet}</code>\n\n"
+                       "💡 Биржа берёт комиссию за вывод, поэтому вписывать нужно чуть больше. "
+                       "<b>Нажмите ниже, откуда переводите</b> — бот скажет точную сумму с комиссией.\n\n"
                        "⏳ Заявка действует до <b>{until}</b>.\n"
-                       "✅ Бот сам проверит перевод в блокчейне и включит автоторговлю, обычно за 1–3 минуты после "
-                       "перевода. Ничего присылать не нужно.\n\n"
-                       "⚠️ Только USDT и только сеть TRC20. Если на бирже снимается комиссия, сумма к получению должна "
-                       "быть ровно {amount} USDT."),
+                       "✅ Бот сам найдёт перевод в блокчейне и включит автоторговлю за 1–3 минуты. Если пришло "
+                       "чуть меньше или больше (до {tol} USDT) — тоже засчитается.\n"
+                       "🔎 Если бот не нашёл перевод, пришлите сюда его TxID (хеш транзакции из истории вывода).\n\n"
+                       "⚠️ Только USDT и только сеть TRC20."),
+        "usdt_fee": ("🏦 <b>{name}</b>: в поле суммы впишите\n<code>{send}</code> USDT\n\n"
+                     "{name} возьмёт около {fee} USDT комиссии, к нам придёт {amount}. Сеть — TRC20, адрес:\n<code>{wallet}</code>"),
+        "usdt_fee_wallet": ("👛 <b>{name}</b>: впишите\n<code>{send}</code> USDT\n\n"
+                            "Комиссию сеть возьмёт в TRX, держите на кошельке немного TRX. Адрес:\n<code>{wallet}</code>"),
+        "usdt_tx_noorder": "Нет открытой заявки на оплату. Создайте её: 🤖 Автоторговля → оплатить.",
+        "usdt_tx_used": "Этот перевод уже засчитан.",
+        "usdt_tx_notfound": ("Перевод с таким TxID пока не найден на нашем кошельке. Проверьте, что это USDT в сети "
+                             "TRC20 на наш адрес, и пришлите ещё раз через пару минут."),
+        "usdt_tx_small": "Сумма перевода меньше нужной больше чем на {tol} USDT. Напишите администратору.",
+        "usdt_tx_error": "Не получилось проверить перевод, попробуйте через минуту.",
         "btn_usdt_check": "🔄 Я оплатил — проверить",
         "btn_usdt_cancel": "❌ Отменить",
         "usdt_busy": "⏳ Сейчас много открытых заявок на оплату. Попробуйте через несколько минут.",
@@ -1724,14 +1735,25 @@ USDT_TEXTS: dict[str, dict[str, str]] = {
                        "blockchain and turns auto trading on by itself."),
         "btn_usdt": "💵 Pay with USDT (TRC20)",
         "usdt_order": ("💵 <b>Auto trading payment: {days} days</b>\n\n"
-                       "1️⃣ Send <b>exactly</b> this amount (to the cent, it identifies your transfer):\n"
-                       "<code>{amount}</code> USDT\n\n"
-                       "2️⃣ Network: <b>TRON (TRC20)</b>. Address:\n<code>{wallet}</code>\n\n"
+                       "We must receive: <code>{amount}</code> USDT\n"
+                       "Network: <b>TRON (TRC20)</b>. Address:\n<code>{wallet}</code>\n\n"
+                       "💡 Exchanges charge a withdrawal fee, so you need to enter a bit more. "
+                       "<b>Tap below where you send from</b> and the bot will tell you the exact amount with the fee.\n\n"
                        "⏳ This request is valid until <b>{until}</b>.\n"
-                       "✅ The bot checks the blockchain itself and turns auto trading on, usually 1–3 minutes after "
-                       "the transfer. You don't need to send anything.\n\n"
-                       "⚠️ USDT only, TRC20 network only. If your exchange charges a fee, the amount received must be "
-                       "exactly {amount} USDT."),
+                       "✅ The bot finds the transfer on the blockchain and turns auto trading on in 1–3 minutes. "
+                       "If a little less or more arrives (up to {tol} USDT), it still counts.\n"
+                       "🔎 If the bot doesn't find it, send the TxID (transaction hash from your withdrawal history) here.\n\n"
+                       "⚠️ USDT only, TRC20 network only."),
+        "usdt_fee": ("🏦 <b>{name}</b>: enter this amount\n<code>{send}</code> USDT\n\n"
+                     "{name} takes about {fee} USDT fee, we receive {amount}. Network TRC20, address:\n<code>{wallet}</code>"),
+        "usdt_fee_wallet": ("👛 <b>{name}</b>: enter\n<code>{send}</code> USDT\n\n"
+                            "The network fee is paid in TRX, keep a little TRX in the wallet. Address:\n<code>{wallet}</code>"),
+        "usdt_tx_noorder": "You have no open payment request. Create one: 🤖 Auto trading → pay.",
+        "usdt_tx_used": "This transfer has already been counted.",
+        "usdt_tx_notfound": ("No transfer with this TxID on our wallet yet. Check it's USDT on TRC20 to our address and "
+                             "send it again in a couple of minutes."),
+        "usdt_tx_small": "The amount is short by more than {tol} USDT. Please message the admin.",
+        "usdt_tx_error": "Could not check the transfer, try again in a minute.",
         "btn_usdt_check": "🔄 I've paid — check",
         "btn_usdt_cancel": "❌ Cancel",
         "usdt_busy": "⏳ Too many open payment requests right now. Please try again in a few minutes.",
@@ -1753,14 +1775,25 @@ USDT_TEXTS: dict[str, dict[str, str]] = {
                        "aniq summani beradi. Oʻtkazmadan soʻng bot uni blokcheynda oʻzi topadi va avtosavdoni yoqadi."),
         "btn_usdt": "💵 USDT (TRC20) bilan toʻlash",
         "usdt_order": ("💵 <b>Avtosavdo toʻlovi: {days} kun</b>\n\n"
-                       "1️⃣ <b>Aynan</b> shu summani oʻtkazing (sentigacha, u oʻtkazmangizni aniqlash uchun kerak):\n"
-                       "<code>{amount}</code> USDT\n\n"
-                       "2️⃣ Tarmoq: <b>TRON (TRC20)</b>. Manzil:\n<code>{wallet}</code>\n\n"
+                       "Bizga kelishi kerak: <code>{amount}</code> USDT\n"
+                       "Tarmoq: <b>TRON (TRC20)</b>. Manzil:\n<code>{wallet}</code>\n\n"
+                       "💡 Birja chiqarish uchun komissiya oladi, shuning uchun biroz koʻproq yozish kerak. "
+                       "<b>Quyida qayerdan oʻtkazayotganingizni bosing</b> — bot komissiya bilan aniq summani aytadi.\n\n"
                        "⏳ Ariza <b>{until}</b> gacha amal qiladi.\n"
-                       "✅ Bot oʻtkazmani blokcheynda oʻzi tekshiradi va avtosavdoni yoqadi, odatda oʻtkazmadan "
-                       "1–3 daqiqa soʻng. Hech narsa yuborish shart emas.\n\n"
-                       "⚠️ Faqat USDT va faqat TRC20 tarmogʻi. Birja komissiya olsa, qabul qilinadigan summa aynan "
-                       "{amount} USDT boʻlishi kerak."),
+                       "✅ Bot oʻtkazmani blokcheynda oʻzi topadi va 1–3 daqiqada avtosavdoni yoqadi. Biroz kam yoki "
+                       "koʻp kelsa ({tol} USDT gacha) — baribir hisoblanadi.\n"
+                       "🔎 Bot topmasa, bu yerga TxID (chiqarish tarixidagi tranzaksiya xeshi) yuboring.\n\n"
+                       "⚠️ Faqat USDT va faqat TRC20 tarmogʻi."),
+        "usdt_fee": ("🏦 <b>{name}</b>: summa maydoniga yozing\n<code>{send}</code> USDT\n\n"
+                     "{name} taxminan {fee} USDT komissiya oladi, bizga {amount} keladi. Tarmoq TRC20, manzil:\n<code>{wallet}</code>"),
+        "usdt_fee_wallet": ("👛 <b>{name}</b>: yozing\n<code>{send}</code> USDT\n\n"
+                            "Tarmoq komissiyasi TRX bilan olinadi, hamyonda biroz TRX saqlang. Manzil:\n<code>{wallet}</code>"),
+        "usdt_tx_noorder": "Ochiq toʻlov arizasi yoʻq. Yarating: 🤖 Avtosavdo → toʻlash.",
+        "usdt_tx_used": "Bu oʻtkazma allaqachon hisoblangan.",
+        "usdt_tx_notfound": ("Bu TxID bilan oʻtkazma hamyonimizda hali topilmadi. TRC20 tarmogʻida USDT ekanini va "
+                             "manzil toʻgʻriligini tekshiring, bir necha daqiqadan soʻng qayta yuboring."),
+        "usdt_tx_small": "Summa kerakligidan {tol} USDT dan koʻproq kam. Administratorga yozing.",
+        "usdt_tx_error": "Oʻtkazmani tekshirib boʻlmadi, bir daqiqadan soʻng urinib koʻring.",
         "btn_usdt_check": "🔄 Toʻladim — tekshirish",
         "btn_usdt_cancel": "❌ Bekor qilish",
         "usdt_busy": "⏳ Hozir ochiq arizalar juda koʻp. Bir necha daqiqadan soʻng urinib koʻring.",
