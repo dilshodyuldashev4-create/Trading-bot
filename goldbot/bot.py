@@ -30,6 +30,7 @@ import json
 from urllib.parse import urlencode
 
 from . import changelog, chart_vision, econ_calendar, news_alerts
+from . import usdt
 from . import video_course as vc
 from . import daily_report as dr
 from . import prop as pr
@@ -109,6 +110,13 @@ class AutoStates(StatesGroup):
     server = State()        # ждём имя сервера вручную
     login = State()
     password = State()
+
+
+# отчёт админам об оплате автоторговли (админ-панель только на русском)
+ADM_PAID = "💰 <b>Новая оплата автоторговли</b>\n\n👤 {who}\n🆔 <code>{id}</code>\n💵 {pay}\n📦 {what}"
+ADM_PAID_TX = "\n🔗 <a href=\"{url}\">Перевод в блокчейне</a>"
+ADM_PAID_ACC = "Продление счёта {login} до {until}"
+ADM_PAID_NEW = "Подключение нового счёта: {days} дней с момента подключения"
 
 
 def _btn(text: str, data: str) -> InlineKeyboardButton:
@@ -1082,7 +1090,17 @@ class App:
 
     async def send_auto_invoice(self, chat_id: int, lang: str, acc: dict | None = None) -> None:
         """Счёт на оплату автоторговли (отдельно от подписки на сигналы): без acc — подключение нового
-        счёта, с acc — продление этого счёта."""
+        счёта, с acc — продление этого счёта. Задан кошелёк USDT_TRC20_WALLET — оплата только в USDT, иначе Stars."""
+        if not config.usdt_wallet:   # кошелёк USDT не задан — по-старому, Telegram Stars
+            await self._stars_invoice(chat_id, lang, acc)
+        else:   # оплата только в USDT TRC20, Stars больше не продаём
+            await self.bot.send_message(
+                chat_id, t(lang, "usdt_offer", price=usdt.fmt_usdt(usdt.to_units(self.usdt_price())),
+                           days=config.usdt_days),
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[[_btn(
+                    t(lang, "btn_usdt"), f"usdt:acc:{acc['id']}" if acc else "usdt:new")]]))
+
+    async def _stars_invoice(self, chat_id: int, lang: str, acc: dict | None = None) -> None:
         days, stars, _ = self.at_plan()
         title = (t(lang, "inv_auto_acc_title", login=acc["login"], days=days) if acc
                  else t(lang, "inv_auto_title", days=days))
@@ -1097,11 +1115,136 @@ class App:
             # Telegram не принял такую сумму ⭐ в одном счёте — дальше продаём меньше дней за раз (та же цена в месяц)
             log.warning("invoice of %s XTR rejected (%s), stars cap -> %s", stars, e, STARS_SAFE_MAX)
             await self.set_stars_cap(STARS_SAFE_MAX)
-            await self.send_auto_invoice(chat_id, lang, acc)
+            await self._stars_invoice(chat_id, lang, acc)
+
+    def usdt_price(self) -> float:
+        return config.usdt_price or config.autotrade_month_usd
+
+    async def grant_paid(self, chat_id: int, uid: int, aid: int | None, days: int, pay_text: str,
+                         usdt_conn: bool = False, tx: str | None = None) -> None:
+        """Оплата автоторговли прошла (Stars или USDT): продлить счёт aid или дать подключение нового
+        счёта, сообщить подписчику и админам. usdt_conn — подключение, оплаченное в USDT (на days дней)."""
+        lang = await self.lang_of(uid)
+        acc = await self.db.get_account(aid) if aid else None
+        if acc and acc["user_id"] == uid:   # продление конкретного счёта
+            until = await self.db.extend_account(acc["id"], days)
+            await self.bot.send_message(chat_id, t(lang, "at_paid_acc", login=acc["login"], until=self.fmt_dt(until)),
+                                        reply_markup=menu(lang))
+            await self.notify_admins_paid(uid, pay_text, ADM_PAID_ACC.format(login=acc["login"], until=self.fmt_dt(until)), tx)
+            return
+        # подключение нового счёта (или счёт уже отключён — оплата пойдёт на новый)
+        if usdt_conn:
+            await self.db.add_usdt_conn(uid, days)
+        else:
+            await self.db.add_credit(uid)
+        await self.bot.send_message(chat_id, t(lang, "at_paid_credit", days=days), reply_markup=menu(lang))
+        await self.notify_admins_paid(uid, pay_text, ADM_PAID_NEW.format(days=days), tx)
+        if aid:   # продлевали счёт, которого уже нет — подключение не продолжаем
+            return
+        intent = await self.db.get_kv(f"pay_intent:{uid}") or "real"
+        await self.db.set_kv(f"pay_intent:{uid}", "")
+        if self.autotrader and uid not in self._connecting:   # сразу продолжаем подключение
+            if intent == "prop":
+                await self.prop_plan_ask(chat_id, lang)
+            elif intent == "pnext":   # счёт следующего этапа FundedNext
+                raw = await self.db.get_kv(f"prop_next:{uid}")
+                nxt = self.stage_name(lang, (json.loads(raw) if raw else {}).get("stage"))
+                label = t(lang, "btn_prop_next", next=nxt)
+                await self.bot.send_message(chat_id, label, reply_markup=InlineKeyboardMarkup(
+                    inline_keyboard=[[_btn(label, "at:pnext")]]))
+            else:
+                await self.show_risks(chat_id, lang, uid)
+
+    async def notify_admins_paid(self, uid: int, pay_text: str, what: str, tx: str | None = None) -> None:
+        """Отчёт админам: кто оплатил автоторговлю, сколько, чем и до какого числа."""
+        u = await self.db.get_user(uid) or {}
+        who = html.escape(u.get("first_name") or "—")
+        if u.get("username"):
+            who += f" (@{html.escape(u['username'])})"
+        text = ADM_PAID.format(who=who, id=uid, pay=html.escape(pay_text), what=what)
+        if tx and not tx.startswith("manual"):
+            text += ADM_PAID_TX.format(url=f"https://tronscan.org/#/transaction/{html.escape(tx)}")
+        elif tx:
+            text += "\n✋ Подтверждено админом вручную"
+        for a in config.admin_ids:
+            await self._send(a, lambda a=a: self.bot.send_message(a, text, disable_web_page_preview=True))
+
+    # ── оплата USDT TRC20 (goldbot/usdt.py) ───────────────────────────────────
+    def usdt_order_kb(self, lang: str, oid: int) -> InlineKeyboardMarkup:
+        return InlineKeyboardMarkup(inline_keyboard=[
+            [_btn(t(lang, "btn_usdt_check"), f"usdt:chk:{oid}")],
+            [_btn(t(lang, "btn_usdt_cancel"), f"usdt:cancel:{oid}")]])
+
+    def usdt_order_text(self, lang: str, o: dict) -> str:
+        return t(lang, "usdt_order", amount=usdt.fmt_usdt(o["amount"]), wallet=html.escape(config.usdt_wallet),
+                 until=self.fmt_dt(datetime.fromtimestamp(o["expires_ms"] / 1000, timezone.utc)), days=o["days"])
+
+    async def usdt_new_order(self, chat_id: int, uid: int, lang: str, aid: int | None) -> None:
+        """Заявка на оплату USDT: уникальная сумма на USDT_ORDER_MIN минут (та же заявка, если уже открыта)."""
+        pending = await self.db.usdt_pending()
+        for o in pending:
+            if o["user_id"] == uid and o["account_id"] == aid:
+                await self.bot.send_message(chat_id, self.usdt_order_text(lang, o),
+                                            reply_markup=self.usdt_order_kb(lang, o["id"]))
+                return
+        busy = await self.db.usdt_busy_amounts(int(time.time() * 1000) - 6 * 3600_000)   # +6 ч после срока
+        amount = usdt.pick_amount(self.usdt_price(), busy)
+        if amount is None:
+            await self.bot.send_message(chat_id, t(lang, "usdt_busy"))
+            return
+        now_ms = int(time.time() * 1000)
+        oid = await self.db.usdt_create(uid, chat_id, aid, amount, config.usdt_days, now_ms,
+                                        now_ms + config.usdt_order_min * 60_000)
+        o = await self.db.usdt_get(oid)
+        log.info("usdt order %s: user %s, %s USDT, account %s", oid, uid, usdt.fmt_usdt(amount), aid)
+        await self.bot.send_message(chat_id, self.usdt_order_text(lang, o), reply_markup=self.usdt_order_kb(lang, oid))
+
+    async def usdt_check(self) -> int:
+        """Ищет переводы по открытым заявкам; засчитывает найденные. Возвращает, сколько засчитано."""
+        if not config.usdt_wallet:
+            return 0
+        now_ms = int(time.time() * 1000)
+        for o in await self.db.usdt_expire(now_ms):   # срок вышел — говорим подписчику
+            lang = await self.lang_of(o["user_id"])
+            await self._send(o["user_id"], lambda o=o, lang=lang: self.bot.send_message(
+                o["chat_id"], t(lang, "usdt_expired", amount=usdt.fmt_usdt(o["amount"]))))
+        orders = await self.db.usdt_pending()
+        if not orders:
+            return 0
+        since = min(o["created_ms"] for o in orders) - 120_000
+        transfers = await usdt.TronGrid(config.usdt_wallet, config.trongrid_api_key).incoming(since)
+        done = 0
+        for o, tr in usdt.match(orders, transfers, await self.db.usdt_used_tx()):
+            if await self.usdt_grant(o, tr.tx_id, tr.ts):
+                done += 1
+        return done
+
+    async def usdt_grant(self, o: dict, tx: str, paid_ms: int) -> bool:
+        if not await self.db.usdt_mark_paid(o["id"], tx, paid_ms):
+            return False
+        uid = o["user_id"]
+        log.info("usdt order %s paid: user %s, %s USDT, tx %s", o["id"], uid, usdt.fmt_usdt(o["amount"]), tx)
+        await self.db.add_payment(uid, round(o["amount"] / 10 ** (usdt.DECIMALS - 2)), "USDT", tx)
+        self.spawn(self.ref_friend_paid(uid))
+        try:
+            await self.grant_paid(o["chat_id"], uid, o["account_id"], o["days"],
+                                  pay_text=f"{usdt.fmt_usdt(o['amount'])} USDT (TRC20)", usdt_conn=True, tx=tx)
+        except TelegramForbiddenError:
+            await self.db.set_blocked(uid)
+        return True
+
+    async def usdt_loop(self) -> None:
+        while config.usdt_wallet:
+            try:
+                await self.usdt_check()
+            except Exception as e:  # noqa: BLE001
+                log.warning("usdt check: %s", e)
+            await asyncio.sleep(max(10, config.usdt_check_sec))
 
     async def can_connect(self, uid: int) -> bool:
         """Можно ли подключить новый счёт: каждый счёт оплачивается отдельно (админам — бесплатно)."""
         return (self.is_admin(uid) or await self.db.credits(uid) > 0
+                or await self.db.usdt_conns(uid) > 0     # подключение, оплаченное в USDT
                 or await self.db.bonus_days(uid) > 0)   # бесплатные дни за приглашённых друзей
 
     async def ask_payment(self, chat_id: int, uid: int, lang: str, intent: str) -> None:
@@ -1111,6 +1254,8 @@ class App:
         await self.send_auto_invoice(chat_id, lang)
 
     def price_line(self, lang: str) -> str:
+        if config.usdt_wallet:
+            return t(lang, "at_price_usdt", price=usdt.fmt_usdt(usdt.to_units(self.usdt_price())), days=config.usdt_days)
         days, stars, month_stars = self.at_plan()
         text = t(lang, "at_price", usd=fmt_money(config.autotrade_month_usd), month_stars=fmt_money(month_stars))
         if days < 30:   # в один счёт Telegram месяц не помещается — платят частями
@@ -1828,7 +1973,11 @@ class App:
         try:
             same = any(a["login"] == login and a["server"] == server for a in await self.db.user_accounts(uid))
             charge = not (paid_until or same or self.is_admin(uid))   # новый счёт — одно оплаченное подключение
-            bonus = 0
+            bonus = usdt_days = 0
+            if charge:   # сначала подключение, оплаченное в USDT (на USDT_DAYS дней)
+                usdt_days = await self.db.take_usdt_conn(uid)
+                if usdt_days:
+                    charge, paid_until = False, (now() + timedelta(days=usdt_days)).isoformat()
             if charge and not await self.db.use_credit(uid):
                 bonus = await self.db.take_bonus_days(uid)   # нет оплаты — бесплатные дни за друзей
                 if not bonus:
@@ -1846,6 +1995,8 @@ class App:
                     await self.db.add_credit(uid)   # не подключился — оплаченное подключение возвращаем
                 if bonus:
                     await self.db.add_bonus_days(uid, bonus)
+                if usdt_days:
+                    await self.db.add_usdt_conn(uid, usdt_days)
                 raise
             bal = info.get("balance")
             balance = f"{bal:,.2f} {info.get('currency') or ''}".replace(",", " ") if bal is not None else "—"
@@ -2121,37 +2272,12 @@ class App:
             await self.db.add_payment(m.from_user.id, p.total_amount, p.currency, p.telegram_payment_charge_id)
             if p.invoice_payload.startswith("auto"):   # автоторговля: награда тому, кто пригласил
                 self.spawn(self.ref_friend_paid(m.from_user.id))
-            if p.invoice_payload.startswith("auto:"):   # продление конкретного счёта
-                uid, lang = m.from_user.id, await self.lang_of(m.from_user.id)
-                aid = p.invoice_payload.split(":", 1)[1]
-                acc = await self.db.get_account(int(aid)) if aid.isdigit() else None
-                if acc and acc["user_id"] == uid:
-                    until = await self.db.extend_account(acc["id"], self.at_days)
-                    await m.answer(t(lang, "at_paid_acc", login=acc["login"], until=self.fmt_dt(until)),
-                                   reply_markup=menu(lang))
-                else:   # счёт уже отключён — оплата пойдёт на подключение нового
-                    await self.db.add_credit(uid)
-                    await m.answer(t(lang, "at_paid_credit", days=self.at_days), reply_markup=menu(lang))
+            if not p.invoice_payload.startswith("auto"):
+                log.warning("payment with unknown payload %r from %s", p.invoice_payload, m.from_user.id)
                 return
-            if p.invoice_payload == "auto":   # оплата подключения нового счёта
-                uid, lang = m.from_user.id, await self.lang_of(m.from_user.id)
-                await self.db.add_credit(uid)
-                await m.answer(t(lang, "at_paid_credit", days=self.at_days), reply_markup=menu(lang))
-                intent = await self.db.get_kv(f"pay_intent:{uid}") or "real"
-                await self.db.set_kv(f"pay_intent:{uid}", "")
-                if self.autotrader and uid not in self._connecting:   # сразу продолжаем подключение
-                    if intent == "prop":
-                        await self.prop_plan_ask(m.chat.id, lang)
-                    elif intent == "pnext":   # счёт следующего этапа FundedNext
-                        raw = await self.db.get_kv(f"prop_next:{uid}")
-                        nxt = self.stage_name(lang, (json.loads(raw) if raw else {}).get("stage"))
-                        label = t(lang, "btn_prop_next", next=nxt)
-                        await self.bot.send_message(m.chat.id, label, reply_markup=InlineKeyboardMarkup(
-                            inline_keyboard=[[_btn(label, "at:pnext")]]))
-                    else:
-                        await self.show_risks(m.chat.id, lang, uid)
-                return
-            log.warning("payment with unknown payload %r from %s", p.invoice_payload, m.from_user.id)
+            aid = p.invoice_payload.split(":", 1)[1] if p.invoice_payload.startswith("auto:") else None
+            await self.grant_paid(m.chat.id, m.from_user.id, int(aid) if aid and aid.isdigit() else None,
+                                  self.at_days, pay_text=f"{fmt_money(p.total_amount)} ⭐ (Telegram Stars)")
 
         # ── админ-панель ─────────────────────────────────────────────────────
         @r.message(Command("admin"))
@@ -2214,6 +2340,7 @@ class App:
                                        "/autotrade invite — спросить про автоторговлю всех, кого ещё не спрашивали\n"
                                        "/autotrade test — тестовая сделка мин. лотом на своём счёте (откроет и закроет)\n"
                                        "/grantauto &lt;user_id&gt; &lt;дней&gt; — выдать автоторговлю без оплаты\n"
+                                       "/usdt — заявки на оплату USDT, /usdtok &lt;номер&gt; — подтвердить вручную\n"
                                        "/refs — кто больше всех пригласил друзей\n"
                                        "/feed — откуда сейчас берутся цены (брокер или запасной источник)\n"
                                        "/channel — Telegram-канал: подключение, язык постов, тестовый пост")
@@ -2479,6 +2606,89 @@ class App:
                     for i, r in enumerate(top, 1)]
             await m.answer(f"🎁 <b>Пригласили друзей</b> (всего пришло: {await self.db.referred_total()})\n\n"
                            + "\n".join(rows))
+
+        @r.callback_query(F.data.startswith("usdt:"))
+        async def usdt_cb(c: CallbackQuery):
+            uid, lang = c.from_user.id, await self.lang_of(c.from_user.id)
+            parts = c.data.split(":")
+            if not config.usdt_wallet:
+                await c.answer(t(lang, "usdt_off"), show_alert=True)
+                return
+            if parts[1] == "new":
+                await c.answer()
+                await self.usdt_new_order(c.message.chat.id, uid, lang, None)
+            elif parts[1] == "acc" and len(parts) > 2 and parts[2].isdigit():
+                acc = await self.db.get_account(int(parts[2]))
+                await c.answer()
+                await self.usdt_new_order(c.message.chat.id, uid, lang,
+                                          acc["id"] if acc and acc["user_id"] == uid else None)
+            elif parts[1] == "chk" and len(parts) > 2 and parts[2].isdigit():
+                o = await self.db.usdt_get(int(parts[2]))
+                if not o or o["user_id"] != uid:
+                    await c.answer()
+                    return
+                if o["status"] == "pending":
+                    last = self.__dict__.setdefault("_usdt_chk", {})
+                    if time.monotonic() - last.get(uid, 0) >= 15:   # не чаще раза в 15 секунд на человека
+                        last[uid] = time.monotonic()
+                        try:
+                            await self.usdt_check()
+                        except Exception as e:  # noqa: BLE001
+                            log.warning("usdt check: %s", e)
+                    o = await self.db.usdt_get(o["id"])
+                if o["status"] == "paid":
+                    await c.answer(t(lang, "usdt_found"), show_alert=True)
+                elif o["status"] == "pending":
+                    await c.answer(t(lang, "usdt_not_yet"), show_alert=True)
+                else:
+                    await c.answer(t(lang, "usdt_closed"), show_alert=True)
+            elif parts[1] == "cancel" and len(parts) > 2 and parts[2].isdigit():
+                ok = await self.db.usdt_cancel(int(parts[2]), uid)
+                await c.answer(t(lang, "usdt_cancelled" if ok else "usdt_closed"))
+                if ok:
+                    try:
+                        await c.message.edit_reply_markup(reply_markup=None)
+                    except Exception:  # noqa: BLE001
+                        pass
+            else:
+                await c.answer()
+
+        @r.message(Command("usdt"))
+        async def usdt_list(m: Message):
+            if not self.is_admin(m.from_user.id):
+                return
+            if not config.usdt_wallet:
+                await m.answer("💵 Оплата USDT выключена: впишите USDT_TRC20_WALLET в .env и перезапустите бота.")
+                return
+            rows = await self.db.usdt_recent(15)
+            lines = [f"💵 <b>Заявки USDT</b> (кошелёк <code>{html.escape(config.usdt_wallet)}</code>)"]
+            for o in rows:
+                lines.append(f"#{o['id']} · {o['user_id']} · {usdt.fmt_usdt(o['amount'])} USDT · {o['status']}"
+                             + (f" · {self.fmt_dt(datetime.fromtimestamp(o['created_ms'] / 1000, timezone.utc))}"))
+            if not rows:
+                lines.append("Заявок пока нет.")
+            lines.append("\nБот сам находит перевод в блокчейне. Если подписчик заплатил после срока заявки или "
+                         "не ту сумму — проверьте перевод в своём кошельке и подтвердите вручную: "
+                         "/usdtok &lt;номер заявки&gt;")
+            await m.answer("\n".join(lines))
+
+        @r.message(Command("usdtok"))
+        async def usdt_ok(m: Message, command: CommandObject):
+            if not self.is_admin(m.from_user.id):
+                return
+            args = (command.args or "").split()
+            o = await self.db.usdt_get(int(args[0])) if args and args[0].isdigit() else None
+            if not o:
+                await m.answer("Формат: /usdtok &lt;номер заявки&gt; — номер из /usdt")
+                return
+            if o["status"] not in ("pending", "expired"):
+                await m.answer(f"Заявка #{o['id']} уже {o['status']}")
+                return
+            tx = args[1] if len(args) > 1 else f"manual:{o['id']}"
+            if await self.usdt_grant(o, tx, int(time.time() * 1000)):
+                await m.answer(f"✅ Заявка #{o['id']} подтверждена, подписчик {o['user_id']} получил автоторговлю.")
+            else:
+                await m.answer("Не получилось: этот перевод уже засчитан на другую заявку.")
 
         @r.message(Command("grantauto"))
         async def grant_auto(m: Message, command: CommandObject):
@@ -3353,6 +3563,7 @@ class App:
             asyncio.create_task(self.market_status_loop()),
             asyncio.create_task(self.morning_review_loop()),
             asyncio.create_task(self.autotrade_billing_loop()),
+            asyncio.create_task(self.usdt_loop()),
             asyncio.create_task(self.prop_loop()),
             asyncio.create_task(self.live_card_loop()),
             asyncio.create_task(self.reconcile_loop()),

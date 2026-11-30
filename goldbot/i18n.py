@@ -1681,3 +1681,89 @@ CHART_TEXTS: dict[str, dict[str, str]] = {
 }
 for _lang, _texts in CHART_TEXTS.items():
     TEXTS[_lang].update(_texts)
+
+
+# ── оплата автоторговли в USDT TRC20 (goldbot/usdt.py) ────────────────────────
+USDT_TEXTS: dict[str, dict[str, str]] = {
+    "ru": {
+        "at_price_usdt": "💳 Стоимость автоторговли: <b>{price} USDT</b> за {days} дней. Оплата в USDT, сеть TRON (TRC20).",
+        "usdt_offer": ("💵 <b>Оплата в USDT (TRC20)</b>\n\n{price} USDT за {days} дней. Нажмите кнопку — бот даст адрес "
+                       "и точную сумму. После перевода бот сам найдёт его в блокчейне и включит автоторговлю."),
+        "btn_usdt": "💵 Оплатить USDT (TRC20)",
+        "usdt_order": ("💵 <b>Оплата автоторговли: {days} дней</b>\n\n"
+                       "1️⃣ Переведите <b>ровно</b> эту сумму (до цента, она нужна, чтобы узнать ваш перевод):\n"
+                       "<code>{amount}</code> USDT\n\n"
+                       "2️⃣ Сеть: <b>TRON (TRC20)</b>. Адрес:\n<code>{wallet}</code>\n\n"
+                       "⏳ Заявка действует до <b>{until}</b>.\n"
+                       "✅ Бот сам проверит перевод в блокчейне и включит автоторговлю, обычно за 1–3 минуты после "
+                       "перевода. Ничего присылать не нужно.\n\n"
+                       "⚠️ Только USDT и только сеть TRC20. Если на бирже снимается комиссия, сумма к получению должна "
+                       "быть ровно {amount} USDT."),
+        "btn_usdt_check": "🔄 Я оплатил — проверить",
+        "btn_usdt_cancel": "❌ Отменить",
+        "usdt_busy": "⏳ Сейчас много открытых заявок на оплату. Попробуйте через несколько минут.",
+        "usdt_expired": ("⌛️ Заявка на оплату {amount} USDT закрыта: перевод не пришёл вовремя. Если вы уже перевели — "
+                         "напишите администратору, он проверит. Новая заявка: 🤖 Автоторговля."),
+        "usdt_off": "Оплата USDT сейчас недоступна.",
+        "usdt_found": "✅ Оплата найдена, автоторговля оплачена!",
+        "usdt_not_yet": ("Перевод пока не найден. Обычно он появляется через 1–3 минуты после отправки. Бот проверяет "
+                         "сам и сразу напишет, когда деньги придут."),
+        "usdt_closed": "Эта заявка уже закрыта.",
+        "usdt_cancelled": "Заявка отменена.",
+    },
+    "en": {
+        "at_price_usdt": "💳 Auto trading price: <b>{price} USDT</b> for {days} days. Paid in USDT on the TRON network (TRC20).",
+        "usdt_offer": ("💵 <b>Pay with USDT (TRC20)</b>\n\n{price} USDT for {days} days. Tap the button and the bot will "
+                       "give you the address and the exact amount. After the transfer the bot finds it on the "
+                       "blockchain and turns auto trading on by itself."),
+        "btn_usdt": "💵 Pay with USDT (TRC20)",
+        "usdt_order": ("💵 <b>Auto trading payment: {days} days</b>\n\n"
+                       "1️⃣ Send <b>exactly</b> this amount (to the cent, it identifies your transfer):\n"
+                       "<code>{amount}</code> USDT\n\n"
+                       "2️⃣ Network: <b>TRON (TRC20)</b>. Address:\n<code>{wallet}</code>\n\n"
+                       "⏳ This request is valid until <b>{until}</b>.\n"
+                       "✅ The bot checks the blockchain itself and turns auto trading on, usually 1–3 minutes after "
+                       "the transfer. You don't need to send anything.\n\n"
+                       "⚠️ USDT only, TRC20 network only. If your exchange charges a fee, the amount received must be "
+                       "exactly {amount} USDT."),
+        "btn_usdt_check": "🔄 I've paid — check",
+        "btn_usdt_cancel": "❌ Cancel",
+        "usdt_busy": "⏳ Too many open payment requests right now. Please try again in a few minutes.",
+        "usdt_expired": ("⌛️ The request to pay {amount} USDT is closed: the transfer did not arrive in time. If you have "
+                         "already paid, message the admin and they will check. New request: 🤖 Auto trading."),
+        "usdt_off": "USDT payment is not available right now.",
+        "usdt_found": "✅ Payment found, auto trading is paid!",
+        "usdt_not_yet": ("The transfer is not found yet. It usually shows up 1–3 minutes after sending. The bot keeps "
+                         "checking and will message you as soon as it arrives."),
+        "usdt_closed": "This request is already closed.",
+        "usdt_cancelled": "Request cancelled.",
+    },
+    "uz": {
+        "at_price_usdt": "💳 Avtosavdo narxi: <b>{price} USDT</b> — {days} kunga. Toʻlov USDT, TRON tarmogʻi (TRC20).",
+        "usdt_offer": ("💵 <b>USDT (TRC20) bilan toʻlash</b>\n\n{price} USDT — {days} kunga. Tugmani bosing — bot manzil va "
+                       "aniq summani beradi. Oʻtkazmadan soʻng bot uni blokcheynda oʻzi topadi va avtosavdoni yoqadi."),
+        "btn_usdt": "💵 USDT (TRC20) bilan toʻlash",
+        "usdt_order": ("💵 <b>Avtosavdo toʻlovi: {days} kun</b>\n\n"
+                       "1️⃣ <b>Aynan</b> shu summani oʻtkazing (sentigacha, u oʻtkazmangizni aniqlash uchun kerak):\n"
+                       "<code>{amount}</code> USDT\n\n"
+                       "2️⃣ Tarmoq: <b>TRON (TRC20)</b>. Manzil:\n<code>{wallet}</code>\n\n"
+                       "⏳ Ariza <b>{until}</b> gacha amal qiladi.\n"
+                       "✅ Bot oʻtkazmani blokcheynda oʻzi tekshiradi va avtosavdoni yoqadi, odatda oʻtkazmadan "
+                       "1–3 daqiqa soʻng. Hech narsa yuborish shart emas.\n\n"
+                       "⚠️ Faqat USDT va faqat TRC20 tarmogʻi. Birja komissiya olsa, qabul qilinadigan summa aynan "
+                       "{amount} USDT boʻlishi kerak."),
+        "btn_usdt_check": "🔄 Toʻladim — tekshirish",
+        "btn_usdt_cancel": "❌ Bekor qilish",
+        "usdt_busy": "⏳ Hozir ochiq arizalar juda koʻp. Bir necha daqiqadan soʻng urinib koʻring.",
+        "usdt_expired": ("⌛️ {amount} USDT toʻlov arizasi yopildi: oʻtkazma oʻz vaqtida kelmadi. Agar allaqachon "
+                         "oʻtkazgan boʻlsangiz, administratorga yozing, u tekshiradi. Yangi ariza: 🤖 Avtosavdo."),
+        "usdt_off": "USDT bilan toʻlov hozircha mavjud emas.",
+        "usdt_found": "✅ Toʻlov topildi, avtosavdo toʻlandi!",
+        "usdt_not_yet": ("Oʻtkazma hali topilmadi. Odatda u yuborilgandan 1–3 daqiqa soʻng koʻrinadi. Bot oʻzi "
+                         "tekshiradi va pul kelishi bilan darhol yozadi."),
+        "usdt_closed": "Bu ariza allaqachon yopilgan.",
+        "usdt_cancelled": "Ariza bekor qilindi.",
+    },
+}
+for _lang, _texts in USDT_TEXTS.items():
+    TEXTS[_lang].update(_texts)

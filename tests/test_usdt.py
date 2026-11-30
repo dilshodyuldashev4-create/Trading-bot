@@ -1,0 +1,134 @@
+import asyncio
+import dataclasses
+import os
+import random
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+from goldbot import bot as botmod
+from goldbot import usdt
+from goldbot.config import config
+from goldbot.db import DB
+from tests.test_channel import make_app
+
+WALLET = "T" + "A" * 33
+OTHER = "T" + "B" * 33
+
+
+def tx(tid, amount, ts, to=WALLET, contract=usdt.USDT_CONTRACT):
+    return {"transaction_id": tid, "token_info": {"address": contract, "decimals": 6, "symbol": "USDT"},
+            "block_timestamp": ts, "from": OTHER, "to": to, "type": "Transfer", "value": str(amount)}
+
+
+class PureTests(unittest.TestCase):
+    def test_address_and_amounts(self):
+        self.assertTrue(usdt.valid_address("TXviLoTmqa3SnHaquXaVuGHGKw9YJW1VEK"))
+        self.assertFalse(usdt.valid_address("0x1234"))
+        self.assertEqual(usdt.to_units(500), 500_000_000)
+        self.assertEqual(usdt.fmt_usdt(500_370_000), "500.37")
+
+    def test_pick_amount_unique_cents(self):
+        busy = set()
+        rng = random.Random(1)
+        for _ in range(99):
+            a = usdt.pick_amount(500, busy, rng)
+            self.assertIsNotNone(a)
+            self.assertNotIn(a, busy)
+            self.assertTrue(500_010_000 <= a <= 500_990_000)
+            self.assertEqual(a % 10_000, 0)   # ровно центы
+            busy.add(a)
+        self.assertIsNone(usdt.pick_amount(500, busy, rng))   # все метки заняты
+
+    def test_parse_only_real_usdt_to_our_wallet(self):
+        data = {"data": [tx("ok", 500_370_000, 1000),
+                         tx("fake_token", 500_370_000, 1000, contract="TFakeToken"),
+                         tx("other_wallet", 500_370_000, 1000, to=OTHER),
+                         {"transaction_id": "broken"}]}
+        self.assertEqual([t.tx_id for t in usdt.parse_transfers(data, WALLET)], ["ok"])
+
+    def test_match_exact_amount_after_order_once(self):
+        orders = [{"id": 1, "amount": 500_370_000, "created_ms": 100_000},
+                  {"id": 2, "amount": 500_420_000, "created_ms": 100_000}]
+        trs = [usdt.Transfer("old", 500_370_000, 1, OTHER),            # раньше заявки — не считается
+               usdt.Transfer("less", 500_000_000, 200_000, OTHER),     # не та сумма
+               usdt.Transfer("good", 500_370_000, 200_000, OTHER),
+               usdt.Transfer("used", 500_420_000, 200_000, OTHER)]     # уже засчитан раньше
+        pairs = usdt.match(orders, trs, used={"used"})
+        self.assertEqual([(o["id"], t.tx_id) for o, t in pairs], [(1, "good")])
+
+
+class FlowTests(unittest.TestCase):
+    def setUp(self):
+        cfg = dataclasses.replace(config, usdt_wallet=WALLET, usdt_price=500.0, usdt_days=30, admin_ids={999})
+        self.p = [mock.patch.object(botmod, "config", cfg)]
+        for p in self.p:
+            p.start()
+
+    def tearDown(self):
+        for p in self.p:
+            p.stop()
+
+    def test_order_paid_on_chain_gives_connection_and_admin_report(self):
+        async def go():
+            with tempfile.TemporaryDirectory() as d:
+                db = DB(os.path.join(d, "t.db"))
+                await db.connect()
+                app = make_app(db)
+                app._connecting = set()
+                app.fmt_dt = lambda dt: "DT"
+                await db.add_user(7, "trader", "Ali")
+                await db.set_lang(7, "ru")
+                self.assertFalse(await app.can_connect(7))
+                await app.usdt_new_order(7, 7, "ru", None)
+                o = (await db.usdt_pending(7))[0]
+                self.assertIn(usdt.fmt_usdt(o["amount"]), app.bot.sent[-1][1])
+                self.assertIn(WALLET, app.bot.sent[-1][1])
+                await app.usdt_new_order(7, 7, "ru", None)          # повторно — та же заявка
+                self.assertEqual(len(await db.usdt_pending(7)), 1)
+
+                now_ms = int(time.time() * 1000)
+                wrong = [usdt.Transfer("t_wrong", o["amount"] - 10_000, now_ms, OTHER)]   # на цент меньше
+                with mock.patch.object(usdt.TronGrid, "incoming", mock.AsyncMock(return_value=wrong)):
+                    self.assertEqual(await app.usdt_check(), 0)
+                self.assertFalse(await app.can_connect(7))
+
+                right = wrong + [usdt.Transfer("t_ok", o["amount"], now_ms, OTHER)]
+                with mock.patch.object(usdt.TronGrid, "incoming", mock.AsyncMock(return_value=right)):
+                    self.assertEqual(await app.usdt_check(), 1)
+                    self.assertEqual(await app.usdt_check(), 0)      # один перевод — одна оплата
+                self.assertEqual((await db.usdt_get(o["id"]))["status"], "paid")
+                self.assertTrue(await app.can_connect(7))
+                self.assertEqual(await db.take_usdt_conn(7), 30)
+                admin = [x[1] for x in app.bot.sent if x[0] == 999]
+                self.assertEqual(len(admin), 1)
+                self.assertIn("@trader", admin[0])
+                self.assertIn("USDT", admin[0])
+                self.assertIn("tronscan.org/#/transaction/t_ok", admin[0])
+                await db.close()
+        asyncio.run(go())
+
+    def test_expired_order_and_renewal(self):
+        async def go():
+            with tempfile.TemporaryDirectory() as d:
+                db = DB(os.path.join(d, "t.db"))
+                await db.connect()
+                app = make_app(db)
+                app._connecting = set()
+                app.fmt_dt = lambda dt: "DT"
+                await db.add_user(7, None, "Ali")
+                now_ms = int(time.time() * 1000)
+                oid = await db.usdt_create(7, 7, None, 500_110_000, 30, now_ms - 10_000_000, now_ms - 1)
+                with mock.patch.object(usdt.TronGrid, "incoming", mock.AsyncMock(return_value=[])):
+                    await app.usdt_check()
+                self.assertEqual((await db.usdt_get(oid))["status"], "expired")
+                self.assertIn("закрыта", app.bot.sent[-1][1])
+                # просроченную сумму новой заявке не выдаём
+                self.assertIn(500_110_000, await db.usdt_busy_amounts(now_ms - 6 * 3600_000))
+                await db.close()
+        asyncio.run(go())
+
+
+if __name__ == "__main__":
+    unittest.main()
