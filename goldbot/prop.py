@@ -17,6 +17,7 @@ EA/боты FundedNext разрешает только на MT4/MT5, на сче
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -49,13 +50,14 @@ PLANS: dict[str, Plan] = {
 # Риск-менеджмент бота (строже FundedNext), всё — в % от размера счёта:
 # * на одну сделку — обычно 0.5 % (PROP_RISK_PCT), на сильный сигнал 1 %, и никогда больше 1 %: у FundedNext
 #   предел 3 %, но два-три стопа подряд по 2–3 % съели бы дневной лимит (у 1-Step он всего 3 %);
-# * все открытые сделки вместе (что они ещё могут потерять до своих стопов) — не больше 1.5 %
-#   (правило FundedNext: суммарный риск открытых сделок не больше 3 %);
+# * все открытые сделки вместе (что они ещё могут потерять до своих стопов) — не больше 2.5 % (PROP_OPEN_PCT,
+#   не больше 2.8 %; правило FundedNext: суммарный риск открытых сделок не больше 3 %). С 1.5 % этап 1 2-Step
+#   проходился за 44 дня, с 2.5 % — за 29, провалов нет ни там, ни там (reports/prop_speed_research.md);
 # * за день — закрытые убытки + плавающий убыток + стопы открытых сделок — не больше 3 % и не больше
 #   дневного лимита FundedNext; до лимитов самой FundedNext бот держит подушку (PROP_GUARD_PCT).
 # Действует и в челлендже, и на финансируемом счёте.
 MAX_TRADE_PCT = 1.0
-MAX_OPEN_PCT = 1.5
+MAX_OPEN_PCT = min(float(os.getenv("PROP_OPEN_PCT", "2.5")), 2.8)
 DAILY_CAP_PCT = 3.0
 
 
@@ -151,7 +153,7 @@ def risk_budget(acc: dict, equity: float, positions: list[dict], risk_pct: float
                 contract: float = 100, cap: float = DAILY_CAP_PCT,
                 max_trade: float = MAX_TRADE_PCT) -> tuple[float, str]:
     """Сколько $ можно поставить на новую сделку на проп-счёте и почему столько. Меньшее из:
-    risk_pct % счёта (не больше 1 %); 1.5 % на все открытые сделки вместе; остатка дневного риска
+    risk_pct % счёта (не больше 1 %); MAX_OPEN_PCT % на все открытые сделки вместе; остатка дневного риска
     (3 % вместе с сегодняшними убытками и стопами открытых сделок); запаса до лимитов FundedNext
     минус подушка guard_pct % счёта."""
     size = float(acc["prop_size"])
@@ -201,7 +203,7 @@ def phase_passed(acc: dict, balance: float) -> bool:
 
 # Сколько календарных дней обычно занимает этап (медиана симуляции на истории с защитами бота,
 # reports/prop_winrate_research.md, риск 0.5 %, стоп и тейк по 4 ATR). Для прогноза в профиле проп-счёта; не обещание.
-TYPICAL_DAYS = {("2step", "phase1"): 29, ("2step", "phase2"): 18, ("1step", "phase1"): 36,
+TYPICAL_DAYS = {("2step", "phase1"): 29, ("2step", "phase2"): 19, ("1step", "phase1"): 37,
                 ("lite", "phase1"): 28}
 
 
