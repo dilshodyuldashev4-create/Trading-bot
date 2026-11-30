@@ -206,6 +206,8 @@ def trade_error_text(lang: str, error: str) -> str:
         return t(lang, "at_e_day_loss", n=config.autotrade_day_losses)
     if error == "DAY_SIDE":
         return t(lang, "at_e_day_side")
+    if error == "PROP_SIDE":
+        return t(lang, "at_e_prop_side")
     if error in ("NO_MONEY", "TRADE_RETCODE_NO_MONEY"):
         return t(lang, "at_e_money")
     if error in ("TRADE_RETCODE_MARKET_CLOSED", "TRADE_RETCODE_TRADE_DISABLED"):
@@ -1424,7 +1426,8 @@ class App:
             await self._send(r.uid, lambda u=r.uid, x=text: self.bot.send_message(u, x))
         log.info("autotrade #%s: %s opened, %s failed", s.id, sum(r.ok for r in results),
                  sum(not r.ok for r in results))
-        failed = [r for r in results if not r.ok and r.error not in ("DUPLICATE", "EMPTY", "NO_MONEY", "SPREAD", "DAY_LOSS", "DAY_SIDE")]
+        failed = [r for r in results if not r.ok and r.error not in ("DUPLICATE", "EMPTY", "NO_MONEY", "SPREAD", "DAY_LOSS", "DAY_SIDE",
+                                                                     "PROP_SIDE")]
         if failed:   # админу — на каких счетах сделка не открылась и почему
             lines = [f"• {html.escape(r.login or str(r.uid))} (id {r.uid}): {html.escape(r.error)}" for r in failed[:20]]
             await self.notify_admins(f"⚠️ <b>Сигнал #{s.id}: сделка не открылась на {len(failed)} счетах</b>\n"
@@ -1769,6 +1772,11 @@ class App:
             lang = norm(langs.get(uid))
             sub = await self.ps_roll(sub)
             trades = [x for x in await self.db.open_prop_trades(uid) if not x.get("declined")]
+            against = ps.opposite_trade(trades, s.direction)
+            if against:   # встречная проп-сделка ещё открыта (обычный сигнал мог уйти в безубыток) — не даём
+                await self._send(uid, lambda u=uid, x=t(lang, "ps_skipped_opposite", id=s.id, side=side,
+                                                         open_id=against["signal_id"]): self.bot.send_message(u, x))
+                continue
             plan = ps.plan_trade(sub, trades, sl_dist, risk_pct=config.prop_risk_pct,
                                  strong_pct=config.prop_strong_risk_pct, strong=s.strong,
                                  guard_pct=config.prop_guard_pct, cap=config.prop_risk_cap,

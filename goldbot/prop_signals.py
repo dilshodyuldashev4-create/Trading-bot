@@ -46,6 +46,13 @@ def prop_tp(entry: float, sl: float, tp: float, direction: int, partial_r: float
     return round(entry + direction * abs(entry - sl) * prop_tp_r, 2)
 
 
+def opposite_trade(trades: list[dict], direction: int) -> dict | None:
+    """Открытая проп-сделка в другую сторону. Пока она открыта, встречный проп-сигнал не даём: в симуляции
+    челленджей (scripts/challenge_research.py) встречных сделок нет. Обычный сигнал мог уже закрыться в безубыток
+    (на проп-сделке безубытка нет), и тогда обычный поток даёт встречный сигнал."""
+    return next((tr for tr in trades if tr["direction"] == -direction), None)
+
+
 def roll_day(sub: dict, t: datetime, tz: str) -> dict:
     """Новый торговый день фирмы: баланс на начало дня = текущий. Возвращает поля, которые надо обновить."""
     today = pr.day_key(t, tz)

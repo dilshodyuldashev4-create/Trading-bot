@@ -985,6 +985,7 @@ PROP_GUARD_TEXTS: dict[str, dict[str, str]] = {
         "at_e_prop_loss": "сегодня уже был Stop Loss, до полуночи FundedNext новые сделки на проп-счёте не открываются",
         "at_e_day_loss": "сегодня на счёте уже {n} Stop Loss, до полуночи (время сервера) бот новые сделки не открывает — завтра продолжит сам",
         "at_e_day_side": "сегодня бот уже торгует в другую сторону, встречную сделку в тот же день не открывает",
+        "at_e_prop_side": "на проп-счёте открыта сделка бота в другую сторону, встречную бот не открывает",
     },
     "en": {
         "prop_rules_loss": "🛡 <b>Account protection</b>\n• after stop loss number {n} in a day the bot opens no new trades until FundedNext midnight: losses usually come in streaks within one day;",
@@ -994,6 +995,7 @@ PROP_GUARD_TEXTS: dict[str, dict[str, str]] = {
         "at_e_prop_loss": "there was already a Stop Loss today, no new prop account trades until FundedNext midnight",
         "at_e_day_loss": "there were already {n} stop losses on this account today, no new trades until server midnight — the bot resumes tomorrow",
         "at_e_day_side": "today the bot already trades the other way and does not open an opposite trade the same day",
+        "at_e_prop_side": "the prop account has a bot trade open the other way, the bot does not open an opposite one",
     },
     "uz": {
         "prop_rules_loss": "🛡 <b>Hisob himoyasi</b>\n• kun davomida {n}-Stop Loss’dan keyin bot FundedNext yarim tunigacha yangi savdo ochmaydi: zararlar odatda bir kun ichida ketma-ket keladi;",
@@ -1003,6 +1005,7 @@ PROP_GUARD_TEXTS: dict[str, dict[str, str]] = {
         "at_e_prop_loss": "bugun Stop Loss boʻldi, FundedNext yarim tunigacha prop hisobda yangi savdo ochilmaydi",
         "at_e_day_loss": "bugun hisobda allaqachon {n} ta Stop Loss boʻldi, server yarim tunigacha bot yangi savdo ochmaydi — ertaga oʻzi davom etadi",
         "at_e_day_side": "bugun bot boshqa tomonga savdo qilyapti, shu kuni qarama-qarshi savdo ochmaydi",
+        "at_e_prop_side": "prop hisobda bot boshqa tomonga savdo ochgan, qarama-qarshi savdo ochilmaydi",
     },
 }
 for _lang, _texts in PROP_GUARD_TEXTS.items():
@@ -1408,6 +1411,7 @@ PROPSIG_TEXTS: dict[str, dict[str, str]] = {
                       "живой — обновите баланс; новый счёт — заполните анкету заново."),
         "ps_morning": "🌅 <b>Ваш проп-счёт на сегодня</b>\n\n",
         "ps_skipped_limit": "⚠️ Проп-сигнал #{id} пропущен: по вашему счёту риск не помещается в лимиты (открытые сделки или дневной лимит).",
+        "ps_skipped_opposite": "ℹ️ Проп-сигнал #{id} {side} пропущен: у вас открыта проп-сделка #{open_id} в другую сторону. Встречные сделки на проп-счёте бот не даёт — держите #{open_id} до её SL или TP.",
     },
     "en": {
         "btn_propsig": "🏆 Prop signals",
@@ -1477,6 +1481,7 @@ PROPSIG_TEXTS: dict[str, dict[str, str]] = {
                       "is still alive, update the balance; for a new account, fill in the form again."),
         "ps_morning": "🌅 <b>Your prop account today</b>\n\n",
         "ps_skipped_limit": "⚠️ Prop signal #{id} skipped: for your account the risk doesn't fit the limits (open trades or the daily limit).",
+        "ps_skipped_opposite": "ℹ️ Prop signal #{id} {side} skipped: you have prop trade #{open_id} open the other way. The bot gives no opposite trades on a prop account — hold #{open_id} until its SL or TP.",
     },
     "uz": {
         "btn_propsig": "🏆 Prop-signallar",
@@ -1546,6 +1551,7 @@ PROPSIG_TEXTS: dict[str, dict[str, str]] = {
                       "boʻlsa — balansni yangilang; yangi hisob uchun anketani qaytadan toʻldiring."),
         "ps_morning": "🌅 <b>Bugungi prop-hisobingiz</b>\n\n",
         "ps_skipped_limit": "⚠️ Prop-signal #{id} oʻtkazib yuborildi: hisobingiz uchun risk limitlarga sigʻmaydi (ochiq bitimlar yoki kunlik limit).",
+        "ps_skipped_opposite": "ℹ️ Prop-signal #{id} {side} oʻtkazib yuborildi: sizda boshqa tomonga ochiq #{open_id} prop-bitim bor. Prop hisobda bot qarama-qarshi bitim bermaydi — #{open_id} ni SL yoki TP gacha ushlang.",
     },
 }
 for _lang, _texts in PROPSIG_TEXTS.items():

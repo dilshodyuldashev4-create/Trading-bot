@@ -63,6 +63,28 @@ class GuardTraderTests(unittest.TestCase):
                 await db.close()
         run(go())
 
+    def test_no_opposite_trade_on_prop_account(self):
+        """Сделка бота BUY на проп-счёте открыта (у сигнала был безубыток) — SELL не открываем; чужая позиция не мешает."""
+        async def go():
+            with tempfile.TemporaryDirectory() as d:
+                db = await make_db(d)
+                api = PropApi(equity=25_000.0)
+                tr = at.AutoTrader(db, api, poll=0, retry_delays=(0, 0))
+                await tr.connect(1, "mt5", "FundedNext-Server", "123", "pw",
+                                 prop={"plan": "2step", "stage": "phase1", "size": 25_000})
+                s1 = await db.add_signal("squeeze", 1, 2650, 2630, 2680)
+                self.assertTrue((await tr.open_signal(s1, 1, 20.0, 30.0, uids={1}))[0].ok)
+                s2 = await db.add_signal("amd", -1, 2650, 2670, 2620)
+                res = await tr.open_signal(s2, -1, 20.0, 30.0, uids={1})
+                self.assertEqual(res[0].error, "PROP_SIDE")
+                s3 = await db.add_signal("donchian", 1, 2650, 2630, 2680)
+                self.assertTrue((await tr.open_signal(s3, 1, 20.0, 30.0, uids={1}))[0].ok)   # в ту же сторону — можно
+                api.pos = [{**p, "comment": "manual"} for p in api.pos]   # позиции не бота — встречную открываем
+                s4 = await db.add_signal("liq_m15", -1, 2650, 2670, 2620)
+                self.assertTrue((await tr.open_signal(s4, -1, 20.0, 30.0, uids={1}))[0].ok)
+                await db.close()
+        run(go())
+
     def test_stop_loss_before_check_blocks_next_open(self):
         async def go():
             with tempfile.TemporaryDirectory() as d:
