@@ -33,8 +33,8 @@ class PureTests(unittest.TestCase):
         self.assertEqual((p["lot"], p["reason"]), (0.01, "goal"))
         # баланс −2 %: риск ×0.25 → $12.5 → при стопе $5 лот 0.02
         self.assertEqual(ps.plan_trade(sub(balance=9_800.0), [], 5.0, **CFG)["lot"], 0.02)
-        # открытые сделки уже держат 1.5 % — новой нет
-        trades = [{"lot": 0.075, "sl": 1980.0, "entry": 2000.0, "direction": 1}]
+        # открытые сделки уже держат 2.5 % — новой нет
+        trades = [{"lot": 0.125, "sl": 1980.0, "entry": 2000.0, "direction": 1}]
         self.assertEqual(ps.plan_trade(sub(), trades, 20.0, **CFG)["lot"], 0.0)
 
     def test_take_profit_and_hits(self):
