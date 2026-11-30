@@ -47,11 +47,25 @@ class PureTests(unittest.TestCase):
         self.assertIsNone(ps.hit(tr, 2005.0))
         self.assertAlmostEqual(ps.trade_pips(tr, "tp"), 150)
 
+    def test_hit_range_catches_wicks(self):
+        tr = {"direction": 1, "entry": 2000.0, "sl": 1990.0, "tp": 2015.0}
+        self.assertEqual(ps.hit_range(tr, 2005.0, 2015.2, 2001.0), "tp")     # тейк тенью между опросами
+        self.assertEqual(ps.hit_range(tr, 2005.0, 2010.0, 1989.0), "sl")
+        self.assertEqual(ps.hit_range(tr, 2005.0, 2016.0, 1989.0), "sl")     # оба — стоп, как в бэктесте
+        self.assertIsNone(ps.hit_range(tr, 2005.0, 2014.0, 1991.0))
+        sell = {"direction": -1, "entry": 2000.0, "sl": 2010.0, "tp": 1985.0}
+        self.assertEqual(ps.hit_range(sell, 1995.0, 1999.0, 1984.9), "tp")
+
     def test_opposite_trade(self):
         trades = [{"signal_id": 96, "direction": 1}]
         self.assertEqual(ps.opposite_trade(trades, -1)["signal_id"], 96)
         self.assertIsNone(ps.opposite_trade(trades, 1))
         self.assertIsNone(ps.opposite_trade([], -1))
+
+    def test_prop_levels(self):
+        self.assertEqual(ps.prop_levels(2000, 1990, 2030, 1, 1.0, 2.0, 2.0), (1980, 2020))
+        self.assertEqual(ps.prop_levels(2000, 2010, 1970, -1, 1.0, 2.0, 2.0), (2020, 1980))
+        self.assertEqual(ps.prop_levels(2000, 1990, 2030, 1, 1.0, 1.5, 1.0), (1990, 2015))   # как было до 01.12.2026
 
     def test_state_and_trading_days(self):
         t = datetime(2026, 11, 24, 10, tzinfo=timezone.utc)
@@ -97,15 +111,19 @@ class FlowTests(unittest.TestCase):
                     by.setdefault(chat, []).append(text)
                 self.assertEqual(len(by[1]), 1)
                 self.assertIn("ПРОП-СИГНАЛ", by[1][0])              # только проп-сигнал
-                self.assertIn("2915.00", by[1][0])                   # тейк проп-счёта 1.5 стопа
-                self.assertIn("0.05", by[1][0])                      # $50 / $10 → 0.05 лота
+                self.assertIn("2920.00", by[1][0])                   # тейк проп-счёта: 2 стопа сигнала
+                self.assertIn("2880.00", by[1][0])                   # стоп проп-счёта: 2 стопа сигнала (PROP_SL_MULT)
+                self.assertIn("0.02", by[1][0])                      # $50 / $20 → 0.025, вниз до 0.02 лота
                 self.assertEqual(len(by[3]), 2)                      # и проп, и обычный
                 self.assertTrue(all("ПРОП" not in x for x in by[2])) # обычный подписчик — без изменений
                 self.assertEqual(len(by[2]), 1)
 
+                # стоп обычного сигнала (2890) проп-сделку не закрывает: у неё свой стоп дальше
+                await app.prop_signal_closed(await db.get_signal(sid), "sl", 2889.0)
+                self.assertEqual(len(await db.open_prop_trades(1)), 1)
                 app.bot.sent.clear()
-                await app.prop_check(2889.0)                         # стоп
-                self.assertEqual((await db.get_prop_sub(1))["balance"], 9_950.0)
+                await app.prop_check(2879.0)                         # стоп проп-сделки
+                self.assertEqual((await db.get_prop_sub(1))["balance"], 9_960.0)
                 msg = [x for x in app.bot.sent if x[0] == 1][0][1]
                 self.assertIn("Stop Loss", msg)
                 self.assertIn("Торговый день для проп-счёта остановлен", msg)
@@ -158,9 +176,38 @@ class FlowTests(unittest.TestCase):
                 self.assertFalse(any("ПРОП-СИГНАЛ" in x for x in to1))
                 self.assertEqual(len(await db.open_prop_trades(1)), 1)
                 self.assertTrue(any(x[0] == 2 for x in app.bot.sent))   # обычный SELL — как раньше
-                await app.prop_check(2915.0)                            # BUY по тейку — встречные снова можно
+                await app.prop_check(2920.0)                            # BUY по тейку — встречные снова можно
                 await signal(-1, 2915, 2925, 2885)
                 self.assertTrue(any("ПРОП-СИГНАЛ" in x[1] for x in app.bot.sent if x[0] == 1))
+                await db.close()
+        asyncio.run(go())
+
+    def test_prop_take_profit_on_candle_wick(self):
+        """Тейк проп-сделки задет тенью свечи между опросами цены — сделка закрывается по тейку."""
+        import pandas as pd
+
+        async def go():
+            with tempfile.TemporaryDirectory() as d:
+                db = DB(os.path.join(d, "t.db"))
+                await db.connect()
+                await db.add_user(1, "u", "U")
+                await db.set_lang(1, "ru")
+                await db.save_prop_sub(1, "2step", "phase1", 10_000)
+                app = make_app(db)
+                st = STRATEGIES["combo"]
+                sid = await db.add_signal("combo", 1, 2900, 2890, 2930)
+                await app.broadcast_signal(NewSignal(sid, 1, 2900, 2890, 2930, b"PNG", per_lang(
+                    lambda lang: format_signal(st, 1, 2900, 2890, 2930, 100, 300, "now", lang))))
+                t0 = pd.Timestamp.now(tz="UTC").tz_convert(None).floor("min")
+                old = pd.DataFrame({"open": [2900.0], "high": [2925.0], "low": [2899.0], "close": [2900.0]},
+                                   index=[t0 - pd.Timedelta(hours=1)])   # свеча до сигнала не считается
+                await app.prop_check(2905.0, old)
+                self.assertEqual(len(await db.open_prop_trades(1)), 1)
+                bars = pd.DataFrame({"open": [2904.0], "high": [2920.5], "low": [2903.0], "close": [2905.0]},
+                                    index=[t0 + pd.Timedelta(minutes=1)])
+                await app.prop_check(2905.0, bars)
+                self.assertEqual(await db.open_prop_trades(1), [])
+                self.assertEqual((await db.get_prop_trade(sid, 1))["status"], "tp")
                 await db.close()
         asyncio.run(go())
 

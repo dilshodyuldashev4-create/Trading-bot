@@ -246,7 +246,11 @@ class Config:
     prop_dd_mult: float = float(os.getenv("PROP_DD_MULT", "0.25"))
     # тейк проп-счёта в стопах, когда включена фиксация части (PARTIAL_R): 1.5 — как раньше (3 ATR при стопе 2 ATR).
     # Фиксация, безубыток и закрытие при развороте на проп-счетах не делаются — по симуляции челленджей с ними хуже
-    prop_tp_r: float = float(os.getenv("PROP_TP_R", "1.5"))
+    # PROP_SL_MULT: стоп проп-сделки — во столько раз дальше стопа сигнала (лот меньше, риск в $ тот же);
+    # с PROP_SL_MULT=2 и PROP_TP_R=2 (стоп и тейк по 4 ATR) прибыльных 59 % вместо 45 %, прибыль ×2, этап 1 челленджа
+    # за 29 дней вместо 65 (reports/prop_winrate_research.md). 1 и 1.5 — как было до 01.12.2026
+    prop_tp_r: float = float(os.getenv("PROP_TP_R", "2"))
+    prop_sl_mult: float = max(1.0, float(os.getenv("PROP_SL_MULT", "2")))
     # 1 — на проп-счетах тоже фиксация части, безубыток и закрытие при развороте (тогда PROP_TP_R не используется)
     prop_partial: bool = os.getenv("PROP_PARTIAL", "0") not in ("0", "false", "no", "")
     # прогноз челленджа: медиана дней до цели этапа по симуляции (reports/challenge_research.md, обе защиты)
