@@ -237,6 +237,11 @@ class MetaApi:
         body = await self._ok("GET", f"{self._client(account_id, region)}/history-deals/position/{position_id}")
         return body.get("deals", []) if isinstance(body, dict) else (body or [])
 
+    async def history_orders(self, account_id: str, region: str, start: str, end: str) -> list[dict]:
+        body = await self._ok("GET", f"{self._client(account_id, region)}/history-orders/time/{start}/{end}",
+                              timeout=20)
+        return body.get("historyOrders", []) if isinstance(body, dict) else (body or [])
+
     async def trade(self, account_id: str, region: str, req: dict) -> dict:
         resp = await self._ok("POST", f"{self._client(account_id, region)}/trade", req)
         if not isinstance(resp, dict) or resp.get("stringCode") not in OK_CODES:
@@ -377,6 +382,9 @@ class AutoTrader:
     poll: float = 5
     concurrency: int = 10
     retry_delays: tuple[float, ...] = (5.0, 20.0)
+    # ответ на ордер потерялся (таймаут / обрыв) — столько раз ждём (секунды) и ищем сделку у брокера,
+    # прежде чем отправить ордер ещё раз: терминал MetaApi показывает новую позицию не сразу
+    lost_waits: tuple[float, ...] = (10.0, 20.0)
     exempt: frozenset = frozenset()   # админы: любые счета (демо, инвесторский пароль)
     free: frozenset | None = None     # кто торгует без оплаты (None — как exempt)
     real_only: bool = False           # подключать только реальные счета и проп-счета (демо — нет)
@@ -415,6 +423,8 @@ class AutoTrader:
     dd_pct: float = 0.0
     dd_mult: float = 0.5
     _reopen: dict = field(default_factory=dict)   # (сигнал, счёт) → сколько раз сверка уже открывала заново
+    _opening: set = field(default_factory=set)    # (сигнал, счёт), по которым ордер сейчас отправляется
+    _dup_seen: set = field(default_factory=set)   # лишние позиции, о которых сверка уже сообщила
     _prop_seen: set = field(default_factory=set)  # (счёт, позиция) проп-сделок, закрытых брокером, — итог уже учтён
 
     @property
@@ -591,6 +601,7 @@ class AutoTrader:
                     and (a.get("prop_plan") or not prop_only)
                     and not (a.get("prop_plan") and skip_prop)
                     and not (a.get("prop_plan") and a.get("prop_halt"))]  # проп-счёт у лимита — не торгуем
+        accounts = _one_per_login(accounts)   # один и тот же счёт MT дважды в базе — сделка всё равно одна
         sem = asyncio.Semaphore(self.concurrency)
 
         async def one(acc: dict) -> OpenResult:
@@ -611,21 +622,35 @@ class AutoTrader:
     async def _open_retry(self, acc: dict, sid: int, direction: int, sl_dist: float,
                           tp_dist: float, min_lot: bool = False, strong: bool = False,
                           size: float = 1.0) -> OpenResult:
-        """Сбой связи с MetaApi или терминал не в сети — проверяем, что счёт развёрнут, и пробуем ещё."""
-        for attempt in range(len(self.retry_delays) + 1):
-            try:
-                if attempt:  # прошлый ордер мог дойти до брокера, хоть ответ и потерялся — не открываем второй
-                    found = await self._find_open(acc, sid)
+        """Сбой связи с MetaApi или терминал не в сети — проверяем, что счёт развёрнут, и пробуем ещё.
+        Перед каждой отправкой ордера ищем сделку «goldbot #N» у брокера: если она уже есть (ответ на прошлый
+        ордер потерялся, бот перезапускали, сверка повторяет), второй ордер не отправляем."""
+        key = (sid, acc["id"])
+        if key in self._opening:   # по этому сигналу на этом счёте ордер уже отправляется
+            raise MetaApiError("already opening", "DUPLICATE")
+        self._opening.add(key)   # до первого await: второй такой же вызов сразу получит DUPLICATE
+        try:
+            if await self.db.get_auto_trade(sid, acc["id"]):   # бот уже открывал сделку по этому сигналу
+                raise MetaApiError("already opened", "DUPLICATE")
+            lost = False
+            for attempt in range(len(self.retry_delays) + 1):
+                try:
+                    found = await self._find_sent(acc, sid, self.lost_waits if lost else (), history=lost)
                     if found:
                         return found
-                return await self._open_one(acc, sid, direction, sl_dist, tp_dist, min_lot, strong, size)
-            except MetaApiError as e:
-                if not _retryable(e) or attempt == len(self.retry_delays):
-                    raise
-                log.info("autotrade open #%s for %s: %s, retrying", sid, acc["user_id"], e)
-                await self._ensure_deployed(acc["meta_id"])
-                await asyncio.sleep(self.retry_delays[attempt])
-        raise AssertionError("unreachable")
+                    return await self._open_one(acc, sid, direction, sl_dist, tp_dist, min_lot, strong, size)
+                except MetaApiError as e:
+                    if e.code == "SENT":   # ордер у брокера есть (в истории), а позиции нет — уже закрылась
+                        raise
+                    if not _retryable(e) or attempt == len(self.retry_delays):
+                        raise
+                    lost = lost or e.code in ("TIMEOUT", "NETWORK") or e.status >= 500
+                    log.info("autotrade open #%s for %s: %s, retrying", sid, acc["user_id"], e)
+                    await self._ensure_deployed(acc["meta_id"])
+                    await asyncio.sleep(self.retry_delays[attempt])
+            raise AssertionError("unreachable")
+        finally:
+            self._opening.discard(key)
 
     async def test_trade(self, uid: int, hold: float = 5) -> tuple[OpenResult, CloseResult | None]:
         """Проверка для админа: та же заявка, что по сигналу, но минимальным лотом; через hold секунд закрываем."""
@@ -650,13 +675,46 @@ class AutoTrader:
         return res, closed
 
     async def _find_open(self, acc: dict, sid: int) -> OpenResult | None:
+        tag = f"goldbot #{sid}"[:26]
         for p in await self.api.positions(acc["meta_id"], acc["region"]):
-            if p.get("comment") == f"goldbot #{sid}":
+            if str(p.get("comment") or "") == tag:
                 vol = float(p.get("volume") or 0)
                 await self.db.save_auto_trade(sid, acc["id"], acc["user_id"], str(p.get("id")), vol, "open", "")
                 return OpenResult(acc["user_id"], True, vol, float(p.get("openPrice") or 0),
                                   float(p.get("stopLoss") or 0), float(p.get("takeProfit") or 0), acc["symbol"],
                                   aid=acc["id"], login=acc["login"])
+        return None
+
+    async def _sent_before(self, acc: dict, sid: int, minutes: float = 60) -> bool:
+        """В истории ордеров счёта за последний час есть ордер «goldbot #N» (позиция могла уже закрыться)."""
+        if sid <= 0 or not hasattr(self.api, "history_orders"):
+            return False
+        end = _now() + timedelta(minutes=5)
+        start = end - timedelta(minutes=minutes + 5)
+        fmt = "%Y-%m-%dT%H:%M:%S.000Z"
+        try:
+            orders = await self.api.history_orders(acc["meta_id"], acc["region"], start.strftime(fmt),
+                                                   end.strftime(fmt))
+        except Exception as e:  # noqa: BLE001
+            log.info("history orders %s: %s", acc["login"], e)
+            return False
+        tag = f"goldbot #{sid}"[:26]
+        return any(str(o.get("comment") or "") == tag for o in orders or [])
+
+    async def _find_sent(self, acc: dict, sid: int, waits: tuple[float, ...] = (),
+                         history: bool = False) -> OpenResult | None:
+        """Сделка по сигналу уже есть у брокера? Позиция с комментарием «goldbot #N» — запоминаем её и
+        возвращаем. Ордер есть только в истории (позиция закрыта) — MetaApiError SENT, второй не открываем.
+        waits — после потерянного ответа ждём и смотрим ещё раз: терминал показывает сделку не сразу;
+        history — смотреть и историю ордеров (только после потерянного ответа, чтобы не задерживать вход)."""
+        for w in (0.0, *waits):
+            if w:
+                await asyncio.sleep(w)
+            found = await self._find_open(acc, sid)
+            if found:
+                return found
+            if history and await self._sent_before(acc, sid):
+                raise MetaApiError("order already sent", "SENT")
         return None
 
     async def _ensure_deployed(self, acc_id: str) -> None:
@@ -740,18 +798,20 @@ class AutoTrader:
         accounts = {a["id"]: a for a in await self.db.trade_accounts(enabled_only=True, exempt=self.free_ids)}
         events: list[dict] = []
         by_acc: dict[int, list[dict]] = {}
+        tracked = {str(r["position_id"]) for r in rows if r.get("position_id")}   # позиции, которые ведёт бот
         for r in rows:
             if r["account_id"] in accounts:
                 by_acc.setdefault(r["account_id"], []).append(r)
         for aid, trs in by_acc.items():
             acc = accounts[aid]
             try:
-                events += await self._reconcile_one(acc, trs, price)
+                events += await self._reconcile_one(acc, trs, price, tracked)
             except Exception as e:  # noqa: BLE001
                 log.info("reconcile %s (%s): %s", acc["login"], acc["user_id"], e)
         return events
 
-    async def _reconcile_one(self, acc: dict, trs: list[dict], price: float | None) -> list[dict]:
+    async def _reconcile_one(self, acc: dict, trs: list[dict], price: float | None,
+                             tracked: set[str] | None = None) -> list[dict]:
         mid, region = acc["meta_id"], acc["region"]
         tag = {"uid": acc["user_id"], "aid": acc["id"], "login": acc["login"]}
         positions = {str(p.get("id")): p for p in await self.api.positions(mid, region)}
@@ -761,6 +821,8 @@ class AutoTrader:
             sid = tr["signal_id"]
             if tr["status"] == "open":
                 pos = positions.get(str(tr["position_id"]))
+                if pos is not None:
+                    events += await self._close_duplicates(acc, tr, pos, positions, tracked, tag)
                 if pos is None:
                     if acc.get("prop_plan"):   # проп-сделка закрылась у брокера: убыток — стоп дня
                         await self._prop_broker_closed(acc, tr)
@@ -808,6 +870,9 @@ class AutoTrader:
                 await self.db.save_auto_trade(sid, acc["id"], acc["user_id"], str(mine.get("id")),
                                               float(mine.get("volume") or 0), "open", "")
                 continue
+            if await self._sent_before(acc, sid):   # ордер был, позиция уже закрыта — второй раз не входим
+                await self.db.save_auto_trade(sid, acc["id"], acc["user_id"], None, 0, "error", "SENT")
+                continue
             await self.db.delete_auto_trade(sid, acc["id"])
             td = abs(tr["tp"] - tr["entry"])
             if acc.get("prop_plan") and self.prop_tp_r > 0 and not self.prop_partial:
@@ -820,6 +885,33 @@ class AutoTrader:
                 err = getattr(e, "code", "") or str(e)[:200]
                 await self.db.save_auto_trade(sid, acc["id"], acc["user_id"], None, 0, "error", err)
                 events.append({**tag, "kind": "reopen_failed", "sid": sid, "error": err})
+        return events
+
+    async def _close_duplicates(self, acc: dict, tr: dict, pos: dict, positions: dict[str, dict],
+                                tracked: set[str] | None, tag: dict) -> list[dict]:
+        """По одному сигналу на счёте две позиции бота «goldbot #N» — лишнюю (её бот не ведёт: без фиксации,
+        безубытка и закрытия по сигналу) закрываем и сообщаем."""
+        sid = tr["signal_id"]
+        name = f"goldbot #{sid}"[:26]
+        extra = [p for pid, p in positions.items()
+                 if pid != str(pos.get("id")) and pid not in (tracked or set())
+                 and str(p.get("comment") or "") == name]
+        events = []
+        for p in extra:
+            pid = str(p.get("id"))
+            if (acc["id"], pid) in self._dup_seen:
+                continue
+            self._dup_seen.add((acc["id"], pid))
+            try:
+                await self.api.trade(acc["meta_id"], acc["region"], {"actionType": "POSITION_CLOSE_ID", "positionId": pid})
+                profit = float(p.get("profit") or 0) + float(p.get("swap") or 0) + float(p.get("commission") or 0)
+                events.append({**tag, "kind": "duplicate", "sid": sid, "position": pid,
+                               "volume": float(p.get("volume") or 0), "profit": profit,
+                               "currency": acc.get("currency") or "USD"})
+            except Exception as e:  # noqa: BLE001
+                log.warning("close duplicate %s #%s on %s: %s", pid, sid, acc["login"], e)
+                events.append({**tag, "kind": "reopen_failed", "sid": sid,
+                               "error": f"лишняя сделка {pid} не закрылась: {getattr(e, 'code', '') or e}"})
         return events
 
     # ── проп-счета ──────────────────────────────────────────────────────────
@@ -1187,8 +1279,22 @@ def _bot_side(p: dict) -> int:
 
 # ошибки, после которых сверка не открывает сделку повторно: нет денег, лимиты проп-счёта, счёт не тот
 NO_REOPEN = {"EMPTY", "NO_MONEY", "TRADE_RETCODE_NO_MONEY", "PROP_LIMIT", "PROP_DAY_LOSS", "DAY_LOSS", "DAY_SIDE", "PROP_SIDE",
-             "DUPLICATE", "NO_ACCOUNT",
+             "DUPLICATE", "SENT", "NO_ACCOUNT",
              "REAL_NOT_ALLOWED", "DEMO_NOT_ALLOWED", "READ_ONLY", "BROKER_SETUP", "TRADE_RETCODE_TRADE_DISABLED"}
+
+
+def _one_per_login(accounts: list[dict]) -> list[dict]:
+    """Один счёт MT (сервер + номер) — одна запись: если тот же счёт подключён в базе дважды (два пользователя,
+    старая запись), сделку по сигналу открываем один раз."""
+    seen, out = set(), []
+    for a in accounts:
+        key = (str(a.get("server") or "").lower(), str(a.get("login") or ""))
+        if key in seen:
+            log.warning("account %s (%s) is connected twice, skipping id %s", a.get("login"), a.get("server"), a.get("id"))
+            continue
+        seen.add(key)
+        out.append(a)
+    return out
 
 
 def _parse_time(v) -> "datetime | None":
