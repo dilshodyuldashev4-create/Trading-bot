@@ -130,6 +130,32 @@ class FlowTests(unittest.TestCase):
         asyncio.run(go())
 
 
+class RefDiscountTests(unittest.TestCase):
+    def test_half_price_after_10_friends(self):
+        async def go():
+            with tempfile.TemporaryDirectory() as d:
+                db = DB(os.path.join(d, "t.db"))
+                await db.connect()
+                app = make_app(db)
+                cfg = dataclasses.replace(config, usdt_wallet=WALLET, usdt_price=100.0, ref_discount_friends=10,
+                                          ref_discount_pct=50.0)
+                with mock.patch.object(botmod, "config", cfg):
+                    await db.add_user(1, None, "Ref")
+                    for i in range(9):
+                        await db.add_user(100 + i, None, "F")
+                        await db.set_referrer(100 + i, 1)
+                        await db.set_lang(100 + i, "ru")
+                    self.assertEqual(await app.usdt_price_for(1), 100.0)
+                    await db.add_user(200, None, "F")
+                    await db.set_referrer(200, 1)
+                    await db.set_lang(200, "ru")
+                    self.assertEqual(await app.usdt_price_for(1), 50.0)
+                    await app.usdt_new_order(1, 1, "ru", None)
+                    o = (await db.usdt_pending(1))[0]
+                    self.assertTrue(50_010_000 <= o["amount"] <= 50_990_000)
+                await db.close()
+        asyncio.run(go())
+
 class AdminPaysTests(unittest.TestCase):
     def test_admin_free_toggle(self):
         async def go():

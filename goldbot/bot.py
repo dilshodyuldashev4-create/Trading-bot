@@ -538,6 +538,12 @@ class App:
             text += t(lang, "ref_reward", friends=config.ref_friends, days=config.ref_days, left=left)
         if config.ref_paid_days > 0:
             text += t(lang, "ref_paid_reward", days=config.ref_paid_days)
+        if config.ref_discount_pct > 0 and config.ref_discount_friends > 0:
+            if n >= config.ref_discount_friends:
+                text += t(lang, "ref_discount_on", pct=f"{config.ref_discount_pct:g}")
+            else:
+                text += t(lang, "ref_discount", friends=config.ref_discount_friends,
+                          pct=f"{config.ref_discount_pct:g}", left=config.ref_discount_friends - n)
         bonus = await self.db.bonus_days(uid)
         if bonus:
             text += t(lang, "ref_bonus", days=bonus)
@@ -1102,9 +1108,14 @@ class App:
         if not config.usdt_wallet:   # кошелёк USDT не задан — по-старому, Telegram Stars
             await self._stars_invoice(chat_id, lang, acc)
         else:   # оплата только в USDT TRC20, Stars больше не продаём
+            disc = await self.ref_discount(chat_id)
+            offer = t(lang, "usdt_offer", price=usdt.fmt_usdt(usdt.to_units(await self.usdt_price_for(chat_id))),
+                      days=config.usdt_days)
+            if disc:
+                offer += t(lang, "usdt_ref_discount", pct=f"{disc:g}", friends=config.ref_discount_friends,
+                           full=usdt.fmt_usdt(usdt.to_units(self.usdt_price())))
             await self.bot.send_message(
-                chat_id, t(lang, "usdt_offer", price=usdt.fmt_usdt(usdt.to_units(self.usdt_price())),
-                           days=config.usdt_days),
+                chat_id, offer,
                 reply_markup=InlineKeyboardMarkup(inline_keyboard=[[_btn(
                     t(lang, "btn_usdt"), f"usdt:acc:{acc['id']}" if acc else "usdt:new")]]))
 
@@ -1127,6 +1138,16 @@ class App:
 
     def usdt_price(self) -> float:
         return config.usdt_price or config.autotrade_month_usd
+
+    async def ref_discount(self, uid: int) -> float:
+        """Скидка на автоторговлю в % за приглашённых друзей (0 — нет)."""
+        if config.ref_discount_pct <= 0 or config.ref_discount_friends <= 0:
+            return 0.0
+        return config.ref_discount_pct if await self.db.ref_count(uid) >= config.ref_discount_friends else 0.0
+
+    async def usdt_price_for(self, uid: int) -> float:
+        """Цена в USDT для подписчика — со скидкой за друзей."""
+        return round(self.usdt_price() * (1 - await self.ref_discount(uid) / 100), 2)
 
     async def grant_paid(self, chat_id: int, uid: int, aid: int | None, days: int, pay_text: str,
                          usdt_conn: bool = False, tx: str | None = None) -> None:
@@ -1196,7 +1217,7 @@ class App:
                                             reply_markup=self.usdt_order_kb(lang, o["id"]))
                 return
         busy = await self.db.usdt_busy_amounts(int(time.time() * 1000) - 6 * 3600_000)   # +6 ч после срока
-        amount = usdt.pick_amount(self.usdt_price(), busy)
+        amount = usdt.pick_amount(await self.usdt_price_for(uid), busy)
         if amount is None:
             await self.bot.send_message(chat_id, t(lang, "usdt_busy"))
             return

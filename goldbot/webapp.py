@@ -238,7 +238,7 @@ class WebApp:
                      "lot_profit": lot["profit"] if lot else None},
             "sub": {"kind": "free"},   # сигналы бесплатные; платная только автоторговля
             "auto": {"enabled": bool(a.autotrader),
-                     "usd": a.usdt_price() if config.usdt_wallet else config.autotrade_month_usd,
+                     "usd": await a.usdt_price_for(uid) if config.usdt_wallet else config.autotrade_month_usd,
                      "days": config.usdt_days if config.usdt_wallet else days, "stars": stars,
                      "usdt": bool(config.usdt_wallet), "free": a.at_free(uid),
                      "month_stars": month_stars,

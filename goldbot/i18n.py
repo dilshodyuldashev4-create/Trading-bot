@@ -1686,6 +1686,9 @@ for _lang, _texts in CHART_TEXTS.items():
 # ── оплата автоторговли в USDT TRC20 (goldbot/usdt.py) ────────────────────────
 USDT_TEXTS: dict[str, dict[str, str]] = {
     "ru": {
+        "usdt_ref_discount": "\n\n🎁 Ваша скидка {pct}% за {friends}+ приглашённых друзей (без скидки {full} USDT).",
+        "ref_discount": "\n🏷 Пригласите {friends} друзей — скидка {pct}% на автоторговлю навсегда. Осталось: {left}.",
+        "ref_discount_on": "\n🏷 У вас скидка <b>{pct}%</b> на автоторговлю за приглашённых друзей!",
         "at_price_usdt": "💳 Стоимость автоторговли: <b>{price} USDT</b> за {days} дней. Оплата в USDT, сеть TRON (TRC20).",
         "usdt_offer": ("💵 <b>Оплата в USDT (TRC20)</b>\n\n{price} USDT за {days} дней. Нажмите кнопку — бот даст адрес "
                        "и точную сумму. После перевода бот сам найдёт его в блокчейне и включит автоторговлю."),
@@ -1712,6 +1715,9 @@ USDT_TEXTS: dict[str, dict[str, str]] = {
         "usdt_cancelled": "Заявка отменена.",
     },
     "en": {
+        "usdt_ref_discount": "\n\n🎁 Your {pct}% discount for {friends}+ invited friends (full price {full} USDT).",
+        "ref_discount": "\n🏷 Invite {friends} friends and get {pct}% off auto trading for good. Left: {left}.",
+        "ref_discount_on": "\n🏷 You have a <b>{pct}%</b> auto trading discount for inviting friends!",
         "at_price_usdt": "💳 Auto trading price: <b>{price} USDT</b> for {days} days. Paid in USDT on the TRON network (TRC20).",
         "usdt_offer": ("💵 <b>Pay with USDT (TRC20)</b>\n\n{price} USDT for {days} days. Tap the button and the bot will "
                        "give you the address and the exact amount. After the transfer the bot finds it on the "
@@ -1739,6 +1745,9 @@ USDT_TEXTS: dict[str, dict[str, str]] = {
         "usdt_cancelled": "Request cancelled.",
     },
     "uz": {
+        "usdt_ref_discount": "\n\n🎁 {friends}+ taklif qilingan doʻst uchun {pct}% chegirmangiz (chegirmasiz {full} USDT).",
+        "ref_discount": "\n🏷 {friends} ta doʻst taklif qiling — avtosavdoga doimiy {pct}% chegirma. Qoldi: {left}.",
+        "ref_discount_on": "\n🏷 Doʻstlarni taklif qilganingiz uchun avtosavdoga <b>{pct}%</b> chegirmangiz bor!",
         "at_price_usdt": "💳 Avtosavdo narxi: <b>{price} USDT</b> — {days} kunga. Toʻlov USDT, TRON tarmogʻi (TRC20).",
         "usdt_offer": ("💵 <b>USDT (TRC20) bilan toʻlash</b>\n\n{price} USDT — {days} kunga. Tugmani bosing — bot manzil va "
                        "aniq summani beradi. Oʻtkazmadan soʻng bot uni blokcheynda oʻzi topadi va avtosavdoni yoqadi."),

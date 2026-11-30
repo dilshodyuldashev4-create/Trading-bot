@@ -211,6 +211,9 @@ class Config:
     ref_friends: int = int(os.getenv("REF_FRIENDS", "5"))
     ref_days: int = int(os.getenv("REF_DAYS", "7"))
     ref_paid_days: int = int(os.getenv("REF_PAID_DAYS", "15"))
+    # кто пригласил REF_DISCOUNT_FRIENDS друзей и больше — скидка REF_DISCOUNT_PCT % на автоторговлю (USDT; 0 — выкл.)
+    ref_discount_friends: int = int(os.getenv("REF_DISCOUNT_FRIENDS", "10"))
+    ref_discount_pct: float = float(os.getenv("REF_DISCOUNT_PCT", "50"))
     # защита обычного счёта от плохих дней (reports/day_guard_research.md), день — по времени сервера (PROP_DAY_TZ):
     # после AUTOTRADE_DAY_LOSSES Stop Loss за день — до завтра без новых сделок (0 — выкл.); AUTOTRADE_DAY_SIDE=1 —
     # за день только в сторону первой сделки дня; баланс ниже своего максимума на AUTOTRADE_DD_PCT % — риск ×
