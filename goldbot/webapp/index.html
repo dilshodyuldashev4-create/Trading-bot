@@ -638,7 +638,7 @@ function accountsBlock() {
   h += `<div class="btns mt"><button class="btn" data-do="connect">＋ ${esc(tr("connect"))}</button><button class="btn ghost" data-do="fundednext">🏆 ${esc(tr("connect_prop"))}</button></div>
     ${S.accounts.length ? `<button class="btn ghost mt" data-do="autotrade">⚙️ ${esc(tr("manage_chat"))}</button>` : ""}
     <p class="note" style="margin-top:10px">🔐 ${esc(tr("goes_chat"))}</p>
-    ${!S.user.admin ? `<p class="note" style="margin-top:4px">${esc(tr("auto_price", { usd: S.auto.usd }))}${S.auto.days < 30 && !S.auto.usdt ? " · " + esc(tr("auto_parts", { stars: S.auto.stars, days: S.auto.days })) : ""}</p>` : ""}</div>`;
+    ${!S.auto.free ? `<p class="note" style="margin-top:4px">${esc(tr("auto_price", { usd: S.auto.usd }))}${S.auto.days < 30 && !S.auto.usdt ? " · " + esc(tr("auto_parts", { stars: S.auto.stars, days: S.auto.days })) : ""}</p>` : ""}</div>`;
   return h;
 }
 function wireProp() {

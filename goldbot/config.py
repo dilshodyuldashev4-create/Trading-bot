@@ -194,6 +194,9 @@ class Config:
     stars_per_usd: float = float(os.getenv("STARS_PER_USD", "50"))
     stars_invoice_max: int = int(os.getenv("STARS_INVOICE_MAX", "10000"))
     autotrade_days: int = int(os.getenv("AUTOTRADE_DAYS", "30"))
+    # админам автоторговля бесплатно (1). 0 — админ платит, как все (проверить оплату самому; подарить себе дни:
+    # /grantauto). Счета админа и при 0 не отключаются из MetaApi — с них идут цены, просто не торгуют без оплаты.
+    autotrade_admin_free: bool = os.getenv("AUTOTRADE_ADMIN_FREE", "1").strip().lower() not in ("0", "false", "no", "off")
     # оплата автоторговли в USDT (сеть TRON, TRC20) прямо на кошелёк владельца — goldbot/usdt.py. Пусто — кнопки нет.
     # Цена USDT_PRICE (по умолчанию = AUTOTRADE_MONTH_USD) за USDT_DAYS дней (по умолчанию 30). Бот сам проверяет
     # перевод через TronGrid; TRONGRID_API_KEY необязателен (бесплатный ключ на trongrid.io даёт больше запросов).
