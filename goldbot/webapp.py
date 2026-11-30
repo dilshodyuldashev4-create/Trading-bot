@@ -226,7 +226,7 @@ class WebApp:
                 accs = await asyncio.wait_for(a.autotrader.statuses(uid), 10)
             except Exception:  # noqa: BLE001 — MetaApi долго отвечает: показываем без баланса
                 accs = await db.user_accounts(uid)
-            accounts = [account_payload(x, config.prop_risk_cap, admin, a.stage_name, lang) for x in accs if x]
+            accounts = [account_payload(x, config.prop_risk_cap, a.at_free(uid), a.stage_name, lang) for x in accs if x]
 
         days, stars, month_stars = a.at_plan()
         return {
@@ -240,7 +240,7 @@ class WebApp:
             "auto": {"enabled": bool(a.autotrader),
                      "usd": a.usdt_price() if config.usdt_wallet else config.autotrade_month_usd,
                      "days": config.usdt_days if config.usdt_wallet else days, "stars": stars,
-                     "usdt": bool(config.usdt_wallet),
+                     "usdt": bool(config.usdt_wallet), "free": a.at_free(uid),
                      "month_stars": month_stars,
                      "credits": (await db.credits(uid) + await db.usdt_conns(uid)) if a.autotrader else 0},
             "market": await self.market_for(uid),
@@ -373,7 +373,7 @@ class WebApp:
         a = self.app
         lang = norm(u.get("lang"))
         kind = body.get("kind")
-        if kind == "auto" and a.autotrader and not a.is_admin(uid):
+        if kind == "auto" and a.autotrader and not a.at_free(uid):
             aid = body.get("id")
             acc = await a.db.get_account(aid) if isinstance(aid, int) else None
             if acc and acc["user_id"] != uid:

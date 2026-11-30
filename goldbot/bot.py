@@ -416,7 +416,8 @@ class App:
                                          real_only=config.autotrade_real_only, risk_pct=config.autotrade_risk_pct,
                                          max_lot=config.autotrade_max_lot, symbol_override=config.autotrade_symbol,
                                          region=config.metaapi_region,
-                                         exempt=frozenset(config.admin_ids), paid_days=self.at_days,
+                                         exempt=frozenset(config.admin_ids), free=self.free_ids(),
+                                         paid_days=self.at_days,
                                          prop_risk_pct=config.prop_risk_pct,
                                          prop_strong_risk_pct=config.prop_strong_risk_pct, prop_guard_pct=config.prop_guard_pct,
                                          prop_max_lot=config.prop_max_lot, prop_risk_cap=config.prop_risk_cap,
@@ -1070,6 +1071,13 @@ class App:
     def is_admin(self, uid: int) -> bool:
         return uid in config.admin_ids
 
+    def at_free(self, uid: int) -> bool:
+        """Автоторговля без оплаты: админы, пока AUTOTRADE_ADMIN_FREE=1."""
+        return config.autotrade_admin_free and self.is_admin(uid)
+
+    def free_ids(self) -> frozenset:
+        return frozenset(config.admin_ids) if config.autotrade_admin_free else frozenset()
+
     async def sub_status(self, uid: int, lang: str) -> str:
         """Сигналы бесплатные для всех — подписки и пробного периода нет."""
         return t(lang, "st_free") if await self.db.get_user(uid) else t(lang, "st_start")
@@ -1243,7 +1251,7 @@ class App:
 
     async def can_connect(self, uid: int) -> bool:
         """Можно ли подключить новый счёт: каждый счёт оплачивается отдельно (админам — бесплатно)."""
-        return (self.is_admin(uid) or await self.db.credits(uid) > 0
+        return (self.at_free(uid) or await self.db.credits(uid) > 0
                 or await self.db.usdt_conns(uid) > 0     # подключение, оплаченное в USDT
                 or await self.db.bonus_days(uid) > 0)   # бесплатные дни за приглашённых друзей
 
@@ -1415,7 +1423,7 @@ class App:
         accs = [a for a in await self.autotrader.statuses(uid) if a]
         connect_rows = [[_btn(t(lang, "btn_connect"), "at:yes")], [_btn(t(lang, "btn_prop"), "at:prop")]]
         if not accs:
-            price = "" if self.is_admin(uid) else "\n\n" + self.price_line(lang) + t(lang, "at_pay_each")
+            price = "" if self.at_free(uid) else "\n\n" + self.price_line(lang) + t(lang, "at_pay_each")
             await self.bot.send_message(chat_id, t(lang, "at_none") + price,
                                         reply_markup=InlineKeyboardMarkup(inline_keyboard=connect_rows))
             return
@@ -1437,18 +1445,18 @@ class App:
             login, aid = acc["login"], acc["id"]
             row = [_btn(t(lang, "btn_pause_acc", login=login), f"at:pause:{aid}") if acc["enabled"]
                    else _btn(t(lang, "btn_resume_acc", login=login), f"at:resume:{aid}")]
-            if not self.is_admin(uid):
+            if not self.at_free(uid):
                 row.append(_btn(t(lang, "btn_extend_acc", login=login), f"at:pay:{aid}"))
             rows += [row, [_btn(t(lang, "btn_disc_acc", login=login), f"at:disc:{aid}")]]
         text = t(lang, "at_header", n=len(accs)) + "\n\n" + "\n\n".join(blocks)
-        if not self.is_admin(uid):
+        if not self.at_free(uid):
             text += "\n\n" + self.price_line(lang) + t(lang, "at_pay_each")
         more = [[_btn(t(lang, "btn_connect_more"), "at:yes")], [_btn(t(lang, "btn_prop"), "at:prop")]]
         await self.bot.send_message(chat_id, text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows + more))
 
     def paid_line(self, uid: int, acc: dict, lang: str) -> str:
         """Строка «Оплачено до …» для счёта в меню автоторговли."""
-        if self.is_admin(uid):
+        if self.at_free(uid):
             return t(lang, "at_until_admin")
         until = self.db.paid_until(acc)
         return t(lang, "at_until", until=self.fmt_dt(until)) if until and until > now() else ""
@@ -1601,7 +1609,7 @@ class App:
             return True
         if not self.autotrader:
             return False
-        accs = await self.db.trade_accounts(enabled_only=True, exempt=frozenset(config.admin_ids))
+        accs = await self.db.trade_accounts(enabled_only=True, exempt=self.free_ids())
         return any(a.get("prop_plan") in pr.PLANS and not a.get("prop_halt") for a in accs)
 
     # ── сигналы для проп-фирм (ручная торговля, goldbot/prop_signals.py) ─────
@@ -1972,7 +1980,7 @@ class App:
         дни прошлого этапа (paid_until)."""
         try:
             same = any(a["login"] == login and a["server"] == server for a in await self.db.user_accounts(uid))
-            charge = not (paid_until or same or self.is_admin(uid))   # новый счёт — одно оплаченное подключение
+            charge = not (paid_until or same or self.at_free(uid))   # новый счёт — одно оплаченное подключение
             bonus = usdt_days = 0
             if charge:   # сначала подключение, оплаченное в USDT (на USDT_DAYS дней)
                 usdt_days = await self.db.take_usdt_conn(uid)

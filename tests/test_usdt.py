@@ -130,5 +130,30 @@ class FlowTests(unittest.TestCase):
         asyncio.run(go())
 
 
+class AdminPaysTests(unittest.TestCase):
+    def test_admin_free_toggle(self):
+        async def go():
+            with tempfile.TemporaryDirectory() as d:
+                db = DB(os.path.join(d, "t.db"))
+                await db.connect()
+                app = make_app(db)
+                await db.add_user(999, None, "Admin")
+                on = dataclasses.replace(config, admin_ids={999}, autotrade_admin_free=True)
+                off = dataclasses.replace(on, autotrade_admin_free=False)
+                with mock.patch.object(botmod, "config", on):
+                    self.assertTrue(app.at_free(999))
+                    self.assertTrue(await app.can_connect(999))
+                    self.assertEqual(app.free_ids(), frozenset({999}))
+                with mock.patch.object(botmod, "config", off):
+                    self.assertTrue(app.is_admin(999))            # админка остаётся
+                    self.assertFalse(app.at_free(999))            # а автоторговля платная
+                    self.assertFalse(await app.can_connect(999))
+                    self.assertEqual(app.free_ids(), frozenset())
+                    await db.extend_autotrade(999, 3)             # подарок себе (/grantauto) работает
+                    self.assertTrue(await app.can_connect(999))
+                await db.close()
+        asyncio.run(go())
+
+
 if __name__ == "__main__":
     unittest.main()

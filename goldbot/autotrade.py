@@ -377,7 +377,8 @@ class AutoTrader:
     poll: float = 5
     concurrency: int = 10
     retry_delays: tuple[float, ...] = (5.0, 20.0)
-    exempt: frozenset = frozenset()   # админы: автоторговля без оплаты и любые счета
+    exempt: frozenset = frozenset()   # админы: любые счета (демо, инвесторский пароль)
+    free: frozenset | None = None     # кто торгует без оплаты (None — как exempt)
     real_only: bool = False           # подключать только реальные счета и проп-счета (демо — нет)
     paid_days: int = 30               # на сколько дней оплачен новый счёт
     # проп-счета FundedNext
@@ -415,6 +416,10 @@ class AutoTrader:
     dd_mult: float = 0.5
     _reopen: dict = field(default_factory=dict)   # (сигнал, счёт) → сколько раз сверка уже открывала заново
     _prop_seen: set = field(default_factory=set)  # (счёт, позиция) проп-сделок, закрытых брокером, — итог уже учтён
+
+    @property
+    def free_ids(self) -> frozenset:
+        return self.exempt if self.free is None else self.free
 
     # ── подключение ────────────────────────────────────────────────────────
     async def connect(self, uid: int, platform: str, server: str, login: str, password: str,
@@ -580,7 +585,7 @@ class AutoTrader:
         skip_prop — кроме проп-счетов (скоро NFP / CPI / ФРС)."""
         if await self.db.get_kv("autotrade_off") == "1":
             return []
-        accounts = [a for a in await self.db.trade_accounts(enabled_only=True, exempt=self.exempt)
+        accounts = [a for a in await self.db.trade_accounts(enabled_only=True, exempt=self.free_ids)
                     if (uids is None or a["user_id"] in uids)
                     and not self.price_only(a)
                     and (a.get("prop_plan") or not prop_only)
@@ -732,7 +737,7 @@ class AutoTrader:
         rows = await self.db.open_auto_trades()
         if not rows:
             return []
-        accounts = {a["id"]: a for a in await self.db.trade_accounts(enabled_only=True, exempt=self.exempt)}
+        accounts = {a["id"]: a for a in await self.db.trade_accounts(enabled_only=True, exempt=self.free_ids)}
         events: list[dict] = []
         by_acc: dict[int, list[dict]] = {}
         for r in rows:
@@ -948,7 +953,7 @@ class AutoTrader:
         закрывает сделки и останавливает торговлю; отмечает торговые дни и прохождение этапа.
         Возвращает события для сообщений подписчикам: halt / new_day / passed."""
         events: list[dict] = []
-        accounts = [a for a in await self.db.trade_accounts(enabled_only=True, exempt=self.exempt)
+        accounts = [a for a in await self.db.trade_accounts(enabled_only=True, exempt=self.free_ids)
                     if a.get("prop_plan") in pr.PLANS]
         for acc in accounts:
             try:
