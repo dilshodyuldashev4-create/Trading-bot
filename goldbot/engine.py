@@ -601,6 +601,10 @@ class SignalEngine:
             moved = s["direction"] * (price - s["entry"]) / PIP
             if moved < self.reversal_min_pips:
                 continue   # не в прибыли — сделку ведут стоп и безубыток
+            if s.get("tp1") and s.get("part") and not s.get("part_at"):
+                # половина ещё не зафиксирована — как в бэктесте, сделку ведут стоп и фиксация
+                # (закрытие и до фиксации: просадка 44 % против 34 %, reports/winrate_research.md)
+                continue
             await self.db.close_signal(s["id"], "rev", price)
             log.info("signal #%s closed on reversal at %.2f (%+.0f pips)", s["id"], price, moved)
             await self.on_close(s, "rev", price)

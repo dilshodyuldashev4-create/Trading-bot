@@ -163,6 +163,29 @@ class ReversalTests(unittest.TestCase):
                 await db.close()
         run(go())
 
+    def test_keeps_trade_before_partial(self):
+        async def go():
+            with tempfile.TemporaryDirectory() as d:
+                db = await make_db(d)
+                closed = []
+
+                async def on_close(s, status, price):
+                    closed.append((s["id"], status, price))
+                eng = SignalEngine(db, None, "combo", 100, 300, "UTC", None, on_close)
+                eng.last_price, eng.last_price_at = 4005.0, __import__("time").monotonic()
+                before = await db.add_signal("combo", 1, 4000.0, 3990.0, 4030.0, 4010.0, 0.5)   # +50, фиксации ещё нет
+                after = await db.add_signal("fvg", 1, 3990.0, 3980.0, 4020.0, 4000.0, 0.5)
+                await db.set_partial(after)                                                     # половина зафиксирована
+                keys, dirs = {"combo", "fvg"}, {1}
+                n = await eng.reversal_check(-1, keys, dirs)
+                self.assertEqual(n, 1)
+                self.assertEqual(closed, [(after, "rev", 4005.0)])
+                self.assertEqual((await db.get_signal(before))["status"], "open")
+                self.assertEqual(keys, {"combo"})
+                await db.close()
+        run(go())
+
+
 
 class StatsTextTests(unittest.TestCase):
     def test_breakeven_and_reversal_rows(self):
