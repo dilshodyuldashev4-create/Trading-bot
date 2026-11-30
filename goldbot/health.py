@@ -15,7 +15,9 @@ NET_ERRORS = ("TelegramNetworkError", "TelegramServerError", "ClientConnectorErr
 
 
 def is_net_error(text: str) -> bool:
-    return any(x in text for x in NET_ERRORS)
+    # «Failed to fetch updates» — сбой опроса Telegram (в т.ч. TelegramRetryAfter «Flood control» на GetUpdates):
+    # aiogram сам ждёт и повторяет, сигналы и ответы не теряются
+    return any(x in text for x in NET_ERRORS) or "Failed to fetch updates" in text
 
 
 class AlertHandler(logging.Handler):

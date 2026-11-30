@@ -321,7 +321,8 @@ class DB:
             "sl": "SELECT COUNT(*) FROM signals WHERE status='sl' AND prop_only=0",
             # закрыты в плюсе после фиксации части: в безубыток или при развороте
             "be": "SELECT COUNT(*) FROM signals WHERE status IN ('be','rev') AND prop_only=0",
-            "revenue": "SELECT COALESCE(SUM(amount),0) FROM payments",
+            "revenue": "SELECT COALESCE(SUM(amount),0) FROM payments WHERE currency!='USDT'",   # ⭐
+            "revenue_usdt": "SELECT COALESCE(SUM(amount),0) FROM payments WHERE currency='USDT'",   # центы
         }
         out = {}
         for k, sql in q.items():
@@ -587,8 +588,8 @@ class DB:
         """Выдать автоторговлю (/grantauto): продлить все счета подписчика, а если счетов нет —
         одно бесплатное подключение. Возвращает, до какого времени."""
         accs = await self.user_accounts(uid)
-        if not accs:
-            await self.add_credit(uid)
+        if not accs:   # подключение на days дней (обычный кредит дал бы AUTOTRADE_DAYS)
+            await self.add_usdt_conn(uid, days)
             return now() + timedelta(days=days)
         return max([await self.extend_account(a["id"], days) for a in accs])
 
@@ -709,6 +710,14 @@ class DB:
         if uid is not None:
             sql, args = sql + " AND user_id=?", (uid,)
         cur = await self.conn.execute(sql + " ORDER BY id", args)
+        return [dict(r) for r in await cur.fetchall()]
+
+    async def usdt_open(self, late_since_ms: int) -> list[dict]:
+        """Заявки, на которые ещё засчитываем перевод: открытые и просроченные после late_since_ms (подписчик
+        заплатил в последние минуты, а перевод подтвердился уже после срока). Их суммы остаются занятыми."""
+        cur = await self.conn.execute(
+            "SELECT * FROM usdt_orders WHERE status='pending' OR (status='expired' AND expires_ms>=?) ORDER BY id",
+            (late_since_ms,))
         return [dict(r) for r in await cur.fetchall()]
 
     async def usdt_busy_amounts(self, since_ms: int) -> set[int]:
