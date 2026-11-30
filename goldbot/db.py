@@ -1,6 +1,7 @@
 """База пользователей, подписок и сигналов (SQLite)."""
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
 
 import aiosqlite
@@ -54,6 +55,19 @@ CREATE TABLE IF NOT EXISTS signal_lots (
     PRIMARY KEY (signal_id, user_id)
 );
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS usdt_orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    chat_id INTEGER NOT NULL,
+    account_id INTEGER,
+    amount INTEGER NOT NULL,
+    days INTEGER NOT NULL,
+    created_ms INTEGER NOT NULL,
+    expires_ms INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    tx_id TEXT UNIQUE,
+    paid_ms INTEGER
+);
 CREATE TABLE IF NOT EXISTS trade_accounts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
@@ -675,6 +689,97 @@ class DB:
         await self.conn.execute("UPDATE auto_trades SET status=? WHERE signal_id=? AND account_id=?",
                                 (status, sid, aid))
         await self.conn.commit()
+
+    # ── оплата USDT TRC20 (goldbot/usdt.py) ────────────────────────────────────
+    async def usdt_create(self, uid: int, chat_id: int, account_id: int | None, amount: int, days: int,
+                          created_ms: int, expires_ms: int) -> int:
+        cur = await self.conn.execute(
+            "INSERT INTO usdt_orders (user_id, chat_id, account_id, amount, days, created_ms, expires_ms) "
+            "VALUES (?,?,?,?,?,?,?)", (uid, chat_id, account_id, amount, days, created_ms, expires_ms))
+        await self.conn.commit()
+        return cur.lastrowid
+
+    async def usdt_get(self, oid: int) -> dict | None:
+        cur = await self.conn.execute("SELECT * FROM usdt_orders WHERE id=?", (oid,))
+        row = await cur.fetchone()
+        return dict(row) if row else None
+
+    async def usdt_pending(self, uid: int | None = None) -> list[dict]:
+        sql, args = "SELECT * FROM usdt_orders WHERE status='pending'", ()
+        if uid is not None:
+            sql, args = sql + " AND user_id=?", (uid,)
+        cur = await self.conn.execute(sql + " ORDER BY id", args)
+        return [dict(r) for r in await cur.fetchall()]
+
+    async def usdt_busy_amounts(self, since_ms: int) -> set[int]:
+        """Суммы, которые нельзя выдавать новой заявке: открытые и недавно закрытые без оплаты (вдруг
+        подписчик заплатит с опозданием — его перевод не должен засчитаться другому)."""
+        cur = await self.conn.execute(
+            "SELECT amount FROM usdt_orders WHERE status='pending' OR (status!='paid' AND expires_ms>=?)", (since_ms,))
+        return {r[0] for r in await cur.fetchall()}
+
+    async def usdt_recent(self, n: int = 15) -> list[dict]:
+        cur = await self.conn.execute("SELECT * FROM usdt_orders ORDER BY id DESC LIMIT ?", (n,))
+        return [dict(r) for r in await cur.fetchall()]
+
+    async def usdt_expire(self, now_ms: int) -> list[dict]:
+        """Просроченные заявки помечает expired и возвращает их (перевод после срока — вручную через админа)."""
+        cur = await self.conn.execute(
+            "SELECT * FROM usdt_orders WHERE status='pending' AND expires_ms<?", (now_ms,))
+        rows = [dict(r) for r in await cur.fetchall()]
+        if rows:
+            await self.conn.execute("UPDATE usdt_orders SET status='expired' WHERE status='pending' AND expires_ms<?",
+                                    (now_ms,))
+            await self.conn.commit()
+        return rows
+
+    async def usdt_cancel(self, oid: int, uid: int) -> bool:
+        cur = await self.conn.execute(
+            "UPDATE usdt_orders SET status='cancelled' WHERE id=? AND user_id=? AND status='pending'", (oid, uid))
+        await self.conn.commit()
+        return cur.rowcount > 0
+
+    async def usdt_used_tx(self) -> set[str]:
+        cur = await self.conn.execute("SELECT tx_id FROM usdt_orders WHERE tx_id IS NOT NULL")
+        return {r[0] for r in await cur.fetchall()}
+
+    async def usdt_mark_paid(self, oid: int, tx_id: str, paid_ms: int) -> bool:
+        """Заявку — в оплаченные (один раз; один перевод — только на одну заявку). Принимает и
+        просроченную заявку (ручное подтверждение админом)."""
+        try:
+            cur = await self.conn.execute(
+                "UPDATE usdt_orders SET status='paid', tx_id=?, paid_ms=? WHERE id=? AND status IN ('pending','expired')",
+                (tx_id, paid_ms, oid))
+            await self.conn.commit()
+        except Exception:  # noqa: BLE001 — tx_id уже засчитан на другую заявку
+            await self.conn.rollback()
+            return False
+        return cur.rowcount > 0
+
+    async def _usdt_conns(self, uid: int) -> list[int]:
+        raw = await self.get_kv(f"usdt_conn:{uid}")
+        try:
+            return [int(x) for x in json.loads(raw)] if raw else []
+        except (ValueError, TypeError):
+            return []
+
+    async def add_usdt_conn(self, uid: int, days: int) -> int:
+        """+1 подключение нового счёта, оплаченное в USDT на days дней; возвращает, сколько их теперь."""
+        conns = await self._usdt_conns(uid) + [int(days)]
+        await self.set_kv(f"usdt_conn:{uid}", json.dumps(conns))
+        return len(conns)
+
+    async def usdt_conns(self, uid: int) -> int:
+        return len(await self._usdt_conns(uid))
+
+    async def take_usdt_conn(self, uid: int) -> int:
+        """Забирает одно оплаченное в USDT подключение; возвращает его дни (0 — нет)."""
+        conns = await self._usdt_conns(uid)
+        if not conns:
+            return 0
+        days = conns.pop(0)
+        await self.set_kv(f"usdt_conn:{uid}", json.dumps(conns))
+        return days
 
     # ── key-value ───────────────────────────────────────────────────────────
     async def get_kv(self, k: str, default: str | None = None) -> str | None:

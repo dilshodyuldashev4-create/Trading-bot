@@ -638,7 +638,7 @@ function accountsBlock() {
   h += `<div class="btns mt"><button class="btn" data-do="connect">＋ ${esc(tr("connect"))}</button><button class="btn ghost" data-do="fundednext">🏆 ${esc(tr("connect_prop"))}</button></div>
     ${S.accounts.length ? `<button class="btn ghost mt" data-do="autotrade">⚙️ ${esc(tr("manage_chat"))}</button>` : ""}
     <p class="note" style="margin-top:10px">🔐 ${esc(tr("goes_chat"))}</p>
-    ${!S.user.admin ? `<p class="note" style="margin-top:4px">${esc(tr("auto_price", { usd: S.auto.usd }))}${S.auto.days < 30 ? " · " + esc(tr("auto_parts", { stars: S.auto.stars, days: S.auto.days })) : ""}</p>` : ""}</div>`;
+    ${!S.user.admin ? `<p class="note" style="margin-top:4px">${esc(tr("auto_price", { usd: S.auto.usd }))}${S.auto.days < 30 && !S.auto.usdt ? " · " + esc(tr("auto_parts", { stars: S.auto.stars, days: S.auto.days })) : ""}</p>` : ""}</div>`;
   return h;
 }
 function wireProp() {
@@ -925,7 +925,8 @@ function confirmBox(text, cb) { try { if (tg && tg.isVersionAtLeast("6.2")) retu
 function openLink(u) { try { tg.openLink(u); } catch (e) { window.open(u, "_blank"); } }
 async function pay(kind, id) {
   haptic("medium");
-  const j = await call("invoice", { kind, id }); if (!j || !j.link) return;
+  const j = await call("invoice", { kind, id }); if (j && j.chat) { toast(tr("goes_chat"), "success"); setTimeout(() => tg && tg.close(), 1100); return; }
+  if (!j || !j.link) return;
   const after = st => { if (st === "paid") { toast(tr("paid_ok"), "success"); setTimeout(load, 2500); setTimeout(load, 7000); } else if (st === "cancelled") toast(tr("pay_cancel")); else if (st === "failed") toast(tr("error"), "error"); };
   try { tg.openInvoice(j.link, after); } catch (e) { openLink(j.link); }
 }

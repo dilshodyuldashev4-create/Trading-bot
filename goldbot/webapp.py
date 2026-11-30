@@ -237,8 +237,12 @@ class WebApp:
                      "lot": lot["lot"] if lot else None, "lot_loss": lot["loss"] if lot else None,
                      "lot_profit": lot["profit"] if lot else None},
             "sub": {"kind": "free"},   # сигналы бесплатные; платная только автоторговля
-            "auto": {"enabled": bool(a.autotrader), "usd": config.autotrade_month_usd, "days": days, "stars": stars,
-                     "month_stars": month_stars, "credits": await db.credits(uid) if a.autotrader else 0},
+            "auto": {"enabled": bool(a.autotrader),
+                     "usd": a.usdt_price() if config.usdt_wallet else config.autotrade_month_usd,
+                     "days": config.usdt_days if config.usdt_wallet else days, "stars": stars,
+                     "usdt": bool(config.usdt_wallet),
+                     "month_stars": month_stars,
+                     "credits": (await db.credits(uid) + await db.usdt_conns(uid)) if a.autotrader else 0},
             "market": await self.market_for(uid),
             "stats": stats_payload(rows, lang),
             "prop": prop, "plans": plans_payload(lang, a.stage_name), "sizes": list(ps.SIZE_PRESETS),
@@ -374,9 +378,12 @@ class WebApp:
             acc = await a.db.get_account(aid) if isinstance(aid, int) else None
             if acc and acc["user_id"] != uid:
                 acc = None
-            days, stars, _ = a.at_plan()
             if not acc:
                 await a.db.set_kv(f"pay_intent:{uid}", "real")
+            if config.usdt_wallet:   # оплата USDT: заявка с суммой и адресом приходит в чат бота
+                await a.usdt_new_order(uid, uid, lang, acc["id"] if acc else None)
+                return web.json_response({"chat": True})
+            days, stars, _ = a.at_plan()
             title = (t(lang, "inv_auto_acc_title", login=acc["login"], days=days) if acc
                      else t(lang, "inv_auto_title", days=days))
             link = await a.bot.create_invoice_link(

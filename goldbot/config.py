@@ -194,6 +194,15 @@ class Config:
     stars_per_usd: float = float(os.getenv("STARS_PER_USD", "50"))
     stars_invoice_max: int = int(os.getenv("STARS_INVOICE_MAX", "10000"))
     autotrade_days: int = int(os.getenv("AUTOTRADE_DAYS", "30"))
+    # оплата автоторговли в USDT (сеть TRON, TRC20) прямо на кошелёк владельца — goldbot/usdt.py. Пусто — кнопки нет.
+    # Цена USDT_PRICE (по умолчанию = AUTOTRADE_MONTH_USD) за USDT_DAYS дней (по умолчанию 30). Бот сам проверяет
+    # перевод через TronGrid; TRONGRID_API_KEY необязателен (бесплатный ключ на trongrid.io даёт больше запросов).
+    usdt_wallet: str = os.getenv("USDT_TRC20_WALLET", "").strip()
+    trongrid_api_key: str = os.getenv("TRONGRID_API_KEY", "").strip()
+    usdt_price: float = float(os.getenv("USDT_PRICE", "0") or 0)          # 0 — как AUTOTRADE_MONTH_USD
+    usdt_days: int = int(os.getenv("USDT_DAYS", "30"))
+    usdt_order_min: int = int(os.getenv("USDT_ORDER_MIN", "120"))         # сколько минут ждём перевод по заявке
+    usdt_check_sec: int = int(os.getenv("USDT_CHECK_SEC", "30"))
     # приглашение друзей: за каждые REF_FRIENDS друзей, которые начали пользоваться ботом, — REF_DAYS дней
     # автоторговли бесплатно; когда приглашённый друг впервые оплатит автоторговлю — ещё REF_PAID_DAYS дней (0 — выкл.)
     ref_friends: int = int(os.getenv("REF_FRIENDS", "5"))
