@@ -538,6 +538,12 @@ class App:
             text += t(lang, "ref_reward", friends=config.ref_friends, days=config.ref_days, left=left)
         if config.ref_paid_days > 0:
             text += t(lang, "ref_paid_reward", days=config.ref_paid_days)
+        if config.ref_discount_pct > 0 and config.ref_discount_friends > 0:
+            if n >= config.ref_discount_friends:
+                text += t(lang, "ref_discount_on", pct=f"{config.ref_discount_pct:g}")
+            else:
+                text += t(lang, "ref_discount", friends=config.ref_discount_friends,
+                          pct=f"{config.ref_discount_pct:g}", left=config.ref_discount_friends - n)
         bonus = await self.db.bonus_days(uid)
         if bonus:
             text += t(lang, "ref_bonus", days=bonus)
@@ -1102,9 +1108,14 @@ class App:
         if not config.usdt_wallet:   # кошелёк USDT не задан — по-старому, Telegram Stars
             await self._stars_invoice(chat_id, lang, acc)
         else:   # оплата только в USDT TRC20, Stars больше не продаём
+            disc = await self.ref_discount(chat_id)
+            offer = t(lang, "usdt_offer", price=usdt.fmt_usdt(usdt.to_units(await self.usdt_price_for(chat_id))),
+                      days=config.usdt_days)
+            if disc:
+                offer += t(lang, "usdt_ref_discount", pct=f"{disc:g}", friends=config.ref_discount_friends,
+                           full=usdt.fmt_usdt(usdt.to_units(self.usdt_price())))
             await self.bot.send_message(
-                chat_id, t(lang, "usdt_offer", price=usdt.fmt_usdt(usdt.to_units(self.usdt_price())),
-                           days=config.usdt_days),
+                chat_id, offer,
                 reply_markup=InlineKeyboardMarkup(inline_keyboard=[[_btn(
                     t(lang, "btn_usdt"), f"usdt:acc:{acc['id']}" if acc else "usdt:new")]]))
 
@@ -1127,6 +1138,16 @@ class App:
 
     def usdt_price(self) -> float:
         return config.usdt_price or config.autotrade_month_usd
+
+    async def ref_discount(self, uid: int) -> float:
+        """Скидка на автоторговлю в % за приглашённых друзей (0 — нет)."""
+        if config.ref_discount_pct <= 0 or config.ref_discount_friends <= 0:
+            return 0.0
+        return config.ref_discount_pct if await self.db.ref_count(uid) >= config.ref_discount_friends else 0.0
+
+    async def usdt_price_for(self, uid: int) -> float:
+        """Цена в USDT для подписчика — со скидкой за друзей."""
+        return round(self.usdt_price() * (1 - await self.ref_discount(uid) / 100), 2)
 
     async def grant_paid(self, chat_id: int, uid: int, aid: int | None, days: int, pay_text: str,
                          usdt_conn: bool = False, tx: str | None = None) -> None:
@@ -1179,13 +1200,16 @@ class App:
 
     # ── оплата USDT TRC20 (goldbot/usdt.py) ───────────────────────────────────
     def usdt_order_kb(self, lang: str, oid: int) -> InlineKeyboardMarkup:
-        return InlineKeyboardMarkup(inline_keyboard=[
+        fees = usdt.parse_fees(config.usdt_fees)
+        ex = [_btn(name, f"usdt:fee:{oid}:{i}") for i, (name, _) in enumerate(fees)]
+        return InlineKeyboardMarkup(inline_keyboard=[ex[i:i + 3] for i in range(0, len(ex), 3)] + [
             [_btn(t(lang, "btn_usdt_check"), f"usdt:chk:{oid}")],
             [_btn(t(lang, "btn_usdt_cancel"), f"usdt:cancel:{oid}")]])
 
     def usdt_order_text(self, lang: str, o: dict) -> str:
         return t(lang, "usdt_order", amount=usdt.fmt_usdt(o["amount"]), wallet=html.escape(config.usdt_wallet),
-                 until=self.fmt_dt(datetime.fromtimestamp(o["expires_ms"] / 1000, timezone.utc)), days=o["days"])
+                 until=self.fmt_dt(datetime.fromtimestamp(o["expires_ms"] / 1000, timezone.utc)), days=o["days"],
+                 tol=f"{config.usdt_tolerance:g}")
 
     async def usdt_new_order(self, chat_id: int, uid: int, lang: str, aid: int | None) -> None:
         """Заявка на оплату USDT: уникальная сумма на USDT_ORDER_MIN минут (та же заявка, если уже открыта)."""
@@ -1196,7 +1220,7 @@ class App:
                                             reply_markup=self.usdt_order_kb(lang, o["id"]))
                 return
         busy = await self.db.usdt_busy_amounts(int(time.time() * 1000) - 6 * 3600_000)   # +6 ч после срока
-        amount = usdt.pick_amount(self.usdt_price(), busy)
+        amount = usdt.pick_amount(await self.usdt_price_for(uid), busy)
         if amount is None:
             await self.bot.send_message(chat_id, t(lang, "usdt_busy"))
             return
@@ -1222,24 +1246,47 @@ class App:
         since = min(o["created_ms"] for o in orders) - 120_000
         transfers = await usdt.TronGrid(config.usdt_wallet, config.trongrid_api_key).incoming(since)
         done = 0
-        for o, tr in usdt.match(orders, transfers, await self.db.usdt_used_tx()):
-            if await self.usdt_grant(o, tr.tx_id, tr.ts):
+        for o, tr in usdt.match(orders, transfers, await self.db.usdt_used_tx(), config.usdt_tolerance):
+            if await self.usdt_grant(o, tr.tx_id, tr.ts, tr.amount):
                 done += 1
         return done
 
-    async def usdt_grant(self, o: dict, tx: str, paid_ms: int) -> bool:
+    async def usdt_grant(self, o: dict, tx: str, paid_ms: int, received: int | None = None) -> bool:
         if not await self.db.usdt_mark_paid(o["id"], tx, paid_ms):
             return False
         uid = o["user_id"]
-        log.info("usdt order %s paid: user %s, %s USDT, tx %s", o["id"], uid, usdt.fmt_usdt(o["amount"]), tx)
-        await self.db.add_payment(uid, round(o["amount"] / 10 ** (usdt.DECIMALS - 2)), "USDT", tx)
+        got = received if received is not None else o["amount"]
+        log.info("usdt order %s paid: user %s, %s USDT (order %s), tx %s", o["id"], uid, usdt.fmt_usdt(got),
+                 usdt.fmt_usdt(o["amount"]), tx)
+        await self.db.add_payment(uid, round(got / 10 ** (usdt.DECIMALS - 2)), "USDT", tx)
         self.spawn(self.ref_friend_paid(uid))
         try:
             await self.grant_paid(o["chat_id"], uid, o["account_id"], o["days"],
-                                  pay_text=f"{usdt.fmt_usdt(o['amount'])} USDT (TRC20)", usdt_conn=True, tx=tx)
+                                  pay_text=f"{usdt.fmt_usdt(got)} USDT (TRC20)", usdt_conn=True, tx=tx)
         except TelegramForbiddenError:
             await self.db.set_blocked(uid)
         return True
+
+    async def usdt_by_txid(self, uid: int, txid: str) -> str:
+        """Подписчик прислал TxID своего перевода: ищем его среди входящих на кошелёк и засчитываем на его
+        заявку (открытую или закрытую за последние сутки). Возвращает ключ текста ответа."""
+        now_ms = int(time.time() * 1000)
+        orders = [o for o in await self.db.usdt_recent(50) if o["user_id"] == uid
+                  and (o["status"] == "pending" or (o["status"] == "expired" and o["expires_ms"] > now_ms - 86_400_000))]
+        if txid.lower() in {x.lower() for x in await self.db.usdt_used_tx()}:
+            return "usdt_tx_used"
+        if not orders:
+            return "usdt_tx_noorder"
+        since = min(o["created_ms"] for o in orders) - 120_000
+        trs = [tr for tr in await usdt.TronGrid(config.usdt_wallet, config.trongrid_api_key).incoming(since)
+               if tr.tx_id.lower() == txid.lower()]
+        if not trs:
+            return "usdt_tx_notfound"
+        tr = trs[0]
+        for o in sorted(orders, key=lambda o: -o["created_ms"]):
+            if usdt.fits_txid(o, tr, config.usdt_tolerance):
+                return "usdt_found" if await self.usdt_grant(o, tr.tx_id, tr.ts, tr.amount) else "usdt_tx_used"
+        return "usdt_tx_small"
 
     async def usdt_loop(self) -> None:
         while config.usdt_wallet:
@@ -2650,6 +2697,19 @@ class App:
                     await c.answer(t(lang, "usdt_not_yet"), show_alert=True)
                 else:
                     await c.answer(t(lang, "usdt_closed"), show_alert=True)
+            elif parts[1] == "fee" and len(parts) > 3 and parts[2].isdigit() and parts[3].isdigit():
+                o = await self.db.usdt_get(int(parts[2]))
+                fees = usdt.parse_fees(config.usdt_fees)
+                if not o or o["user_id"] != uid or int(parts[3]) >= len(fees):
+                    await c.answer()
+                    return
+                name, fee = fees[int(parts[3])]
+                await c.answer()
+                key = "usdt_fee_wallet" if fee <= 0 else "usdt_fee"
+                await c.message.answer(t(lang, key, name=html.escape(name), fee=f"{fee:g}",
+                                         send=usdt.fmt_usdt(o["amount"] + usdt.to_units(fee)),
+                                         amount=usdt.fmt_usdt(o["amount"]),
+                                         wallet=html.escape(config.usdt_wallet)))
             elif parts[1] == "cancel" and len(parts) > 2 and parts[2].isdigit():
                 ok = await self.db.usdt_cancel(int(parts[2]), uid)
                 await c.answer(t(lang, "usdt_cancelled" if ok else "usdt_closed"))
@@ -2660,6 +2720,21 @@ class App:
                         pass
             else:
                 await c.answer()
+
+        @r.message(F.text.regexp(r"^\s*(0x)?[0-9a-fA-F]{64}\s*$"))
+        async def usdt_txid(m: Message):
+            """Подписчик прислал TxID (хеш) перевода — засчитать его оплату."""
+            uid, lang = m.from_user.id, await self.lang_of(m.from_user.id)
+            if not config.usdt_wallet:
+                return
+            txid = m.text.strip().lower().removeprefix("0x")
+            try:
+                key = await self.usdt_by_txid(uid, txid)
+            except Exception as e:  # noqa: BLE001
+                log.warning("usdt txid %s: %s", txid, e)
+                key = "usdt_tx_error"
+            if key != "usdt_found":   # при успехе бот уже написал об оплате
+                await m.answer(t(lang, key, tol=f"{config.usdt_tolerance:g}"))
 
         @r.message(Command("usdt"))
         async def usdt_list(m: Message):

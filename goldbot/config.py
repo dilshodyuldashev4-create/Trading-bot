@@ -206,11 +206,19 @@ class Config:
     usdt_days: int = int(os.getenv("USDT_DAYS", "30"))
     usdt_order_min: int = int(os.getenv("USDT_ORDER_MIN", "120"))         # сколько минут ждём перевод по заявке
     usdt_check_sec: int = int(os.getenv("USDT_CHECK_SEC", "30"))
+    # биржи берут комиссию за вывод — бот показывает сумму «с комиссией» для каждой (Имя:комиссия USDT через запятую;
+    # кошелёк вроде Trust Wallet / TronLink платит комиссию в TRX, поэтому 0). Комиссии бирж меняются — проверяйте.
+    usdt_fees: str = os.getenv("USDT_FEES", "Binance:1,Bybit:1,OKX:1,HTX:1,MEXC:1,Trust Wallet / TronLink:0")
+    # если пришло чуть меньше/больше (биржа взяла другую комиссию) — засчитать, если разница не больше стольких USDT
+    usdt_tolerance: float = float(os.getenv("USDT_TOLERANCE", "2"))
     # приглашение друзей: за каждые REF_FRIENDS друзей, которые начали пользоваться ботом, — REF_DAYS дней
     # автоторговли бесплатно; когда приглашённый друг впервые оплатит автоторговлю — ещё REF_PAID_DAYS дней (0 — выкл.)
     ref_friends: int = int(os.getenv("REF_FRIENDS", "5"))
     ref_days: int = int(os.getenv("REF_DAYS", "7"))
     ref_paid_days: int = int(os.getenv("REF_PAID_DAYS", "15"))
+    # кто пригласил REF_DISCOUNT_FRIENDS друзей и больше — скидка REF_DISCOUNT_PCT % на автоторговлю (USDT; 0 — выкл.)
+    ref_discount_friends: int = int(os.getenv("REF_DISCOUNT_FRIENDS", "10"))
+    ref_discount_pct: float = float(os.getenv("REF_DISCOUNT_PCT", "50"))
     # защита обычного счёта от плохих дней (reports/day_guard_research.md), день — по времени сервера (PROP_DAY_TZ):
     # после AUTOTRADE_DAY_LOSSES Stop Loss за день — до завтра без новых сделок (0 — выкл.); AUTOTRADE_DAY_SIDE=1 —
     # за день только в сторону первой сделки дня; баланс ниже своего максимума на AUTOTRADE_DD_PCT % — риск ×

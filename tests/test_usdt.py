@@ -89,7 +89,7 @@ class FlowTests(unittest.TestCase):
                 self.assertEqual(len(await db.usdt_pending(7)), 1)
 
                 now_ms = int(time.time() * 1000)
-                wrong = [usdt.Transfer("t_wrong", o["amount"] - 10_000, now_ms, OTHER)]   # на цент меньше
+                wrong = [usdt.Transfer("t_wrong", o["amount"] - 5_000_000, now_ms, OTHER)]   # на 5 USDT меньше
                 with mock.patch.object(usdt.TronGrid, "incoming", mock.AsyncMock(return_value=wrong)):
                     self.assertEqual(await app.usdt_check(), 0)
                 self.assertFalse(await app.can_connect(7))
@@ -129,6 +129,75 @@ class FlowTests(unittest.TestCase):
                 await db.close()
         asyncio.run(go())
 
+
+class FeeTests(unittest.TestCase):
+    def test_parse_fees(self):
+        self.assertEqual(usdt.parse_fees("Binance:1, OKX:1.5,Trust Wallet / TronLink:0,bad"),
+                         [("Binance", 1.0), ("OKX", 1.5), ("Trust Wallet / TronLink", 0.0)])
+
+    def test_tolerance_only_when_one_candidate(self):
+        o1 = {"id": 1, "amount": 100_370_000, "created_ms": 0}
+        o2 = {"id": 2, "amount": 100_550_000, "created_ms": 0}
+        tr = usdt.Transfer("fee", 99_370_000, 10, OTHER)        # биржа взяла 1 USDT сверх
+        self.assertEqual([(o["id"], t.tx_id) for o, t in usdt.match([o1], [tr], set(), 2)], [(1, "fee")])
+        self.assertEqual(usdt.match([o1, o2], [tr], set(), 2), [])     # двое подходят — непонятно чей
+        self.assertEqual(usdt.match([o1], [tr], set(), 0), [])          # допуск выключен
+        exact = usdt.Transfer("exact", 100_550_000, 10, OTHER)
+        pairs = usdt.match([o1, o2], [tr, exact], set(), 2)             # точный забирает o2, остаток — o1
+        self.assertEqual(sorted((o["id"], t.tx_id) for o, t in pairs), [(1, "fee"), (2, "exact")])
+
+    def test_txid_fallback(self):
+        async def go():
+            with tempfile.TemporaryDirectory() as d:
+                db = DB(os.path.join(d, "t.db"))
+                await db.connect()
+                app = make_app(db)
+                app._connecting = set()
+                app.fmt_dt = lambda dt: "DT"
+                cfg = dataclasses.replace(config, usdt_wallet=WALLET, usdt_price=100.0, usdt_tolerance=2.0,
+                                          admin_ids={999})
+                with mock.patch.object(botmod, "config", cfg):
+                    await db.add_user(7, None, "Ali")
+                    self.assertEqual(await app.usdt_by_txid(7, "ab" * 32), "usdt_tx_noorder")
+                    await app.usdt_new_order(7, 7, "ru", None)
+                    o = (await db.usdt_pending(7))[0]
+                    now_ms = int(time.time() * 1000)
+                    trs = [usdt.Transfer("ab" * 32, o["amount"] - 1_500_000, now_ms, OTHER),
+                           usdt.Transfer("cd" * 32, o["amount"] - 9_000_000, now_ms, OTHER)]
+                    with mock.patch.object(usdt.TronGrid, "incoming", mock.AsyncMock(return_value=trs)):
+                        self.assertEqual(await app.usdt_by_txid(7, "ef" * 32), "usdt_tx_notfound")
+                        self.assertEqual(await app.usdt_by_txid(7, "cd" * 32), "usdt_tx_small")
+                        self.assertEqual(await app.usdt_by_txid(7, "AB" * 32), "usdt_found")
+                        self.assertEqual(await app.usdt_by_txid(7, "ab" * 32), "usdt_tx_used")
+                    self.assertEqual(await db.take_usdt_conn(7), 30)
+                await db.close()
+        asyncio.run(go())
+
+class RefDiscountTests(unittest.TestCase):
+    def test_half_price_after_10_friends(self):
+        async def go():
+            with tempfile.TemporaryDirectory() as d:
+                db = DB(os.path.join(d, "t.db"))
+                await db.connect()
+                app = make_app(db)
+                cfg = dataclasses.replace(config, usdt_wallet=WALLET, usdt_price=100.0, ref_discount_friends=10,
+                                          ref_discount_pct=50.0)
+                with mock.patch.object(botmod, "config", cfg):
+                    await db.add_user(1, None, "Ref")
+                    for i in range(9):
+                        await db.add_user(100 + i, None, "F")
+                        await db.set_referrer(100 + i, 1)
+                        await db.set_lang(100 + i, "ru")
+                    self.assertEqual(await app.usdt_price_for(1), 100.0)
+                    await db.add_user(200, None, "F")
+                    await db.set_referrer(200, 1)
+                    await db.set_lang(200, "ru")
+                    self.assertEqual(await app.usdt_price_for(1), 50.0)
+                    await app.usdt_new_order(1, 1, "ru", None)
+                    o = (await db.usdt_pending(1))[0]
+                    self.assertTrue(50_010_000 <= o["amount"] <= 50_990_000)
+                await db.close()
+        asyncio.run(go())
 
 class AdminPaysTests(unittest.TestCase):
     def test_admin_free_toggle(self):
