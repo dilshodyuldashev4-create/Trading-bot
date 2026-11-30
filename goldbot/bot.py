@@ -46,7 +46,7 @@ from .lots import fmt_usd, lot_for, money, parse_capital
 from .market import Failover, make_provider
 from .news import NewsService
 from .results import WIN, move_pips, part_pips, signal_pips, tp1_move_pips
-from .health import AlertHandler, Watch, backup_db
+from .health import AlertHandler, Watch, backup_db, market_stalled, stall_reason
 
 log = logging.getLogger(__name__)
 
@@ -481,6 +481,15 @@ class App:
             log.warning("send to %s failed: %s", uid, e)
         return False
 
+    async def send_photo_cached(self, file_ids: dict, uid: int, img: bytes, filename: str, **kw):
+        """Картинка рассылки: первому получателю загружаем файл, остальным шлём по file_id —
+        без повторной загрузки рассылка сотням подписчиков идёт в разы быстрее."""
+        fid = file_ids.get(id(img))
+        msg = await self.bot.send_photo(uid, fid or BufferedInputFile(img, filename=filename), **kw)
+        if not fid and getattr(msg, "photo", None):
+            file_ids[id(img)] = msg.photo[-1].file_id
+        return msg
+
     async def broadcast(self, uids: list[int], make) -> int:
         ok = 0
         for uid in uids:
@@ -702,6 +711,7 @@ class App:
             return images[p["lot"]]
 
         ok = 0
+        file_ids: dict[int, str] = {}   # картинка → file_id в Telegram: загружаем один раз, дальше по ссылке
         for u in uids:
             lang, capital = norm(langs.get(u)), caps.get(u)
             img = await image_for(capital)
@@ -710,9 +720,8 @@ class App:
             box: dict = {}
 
             async def send_card(u=u, img=img, caption=caption, lang=lang, box=box):
-                box["m"] = await self.bot.send_photo(
-                    u, BufferedInputFile(img, filename=f"signal_{s.id}.png"), caption=caption,
-                    reply_markup=decision_kb(lang, s.id))
+                box["m"] = await self.send_photo_cached(
+                    file_ids, u, img, f"signal_{s.id}.png", caption=caption, reply_markup=decision_kb(lang, s.id))
             sent = await self._send(u, send_card)
             if sent:  # запоминаем, кто получил сигнал, с каким лотом (0 — капитал не указан) и его карточку
                 msg = box.get("m")
@@ -1766,6 +1775,7 @@ class App:
         side = "🟢 BUY" if s.direction == 1 else "🔴 SELL"
         reset = self.ps_reset()
         images: dict[float, bytes] = {}
+        file_ids: dict[int, str] = {}   # картинка → file_id в Telegram (загружаем один раз)
         sent = 0
         for sub in subs:
             uid = sub["user_id"]
@@ -1806,8 +1816,8 @@ class App:
             box: dict = {}
 
             async def send_card(u=uid, img=images[lot], caption=caption, lang=lang, box=box):
-                box["m"] = await self.bot.send_photo(
-                    u, BufferedInputFile(img, filename=f"prop_{s.id}.png"), caption=caption,
+                box["m"] = await self.send_photo_cached(
+                    file_ids, u, img, f"prop_{s.id}.png", caption=caption,
                     reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
                         _btn(t(lang, "btn_accept"), f"psig:acc:{s.id}"),
                         _btn(t(lang, "btn_decline"), f"psig:dec:{s.id}")]]))
@@ -3249,11 +3259,12 @@ class App:
                             f"Ошибка: <code>{html.escape(self.alerts.net_error[:300])}</code>")
                 now = pd.Timestamp.now(tz="UTC")
                 idle = time.monotonic() - self.engine.last_ok
-                ev = stall.update(market_open(now) and idle > config.check_interval * 2)
+                stage, stage_for = self.engine.stage, time.monotonic() - self.engine.stage_since
+                ev = stall.update(market_open(now) and market_stalled(idle, config.check_interval, stage, stage_for))
                 if ev == "down":
                     await self.notify_admins(
                         f"⛔️ <b>Бот не может проверить рынок уже {idle / 60:.0f} мин</b>\nСигналы сейчас не приходят.\n"
-                        f"Последняя ошибка: <code>{html.escape(self.engine.last_error or '—')}</code>")
+                        f"<code>{html.escape(stall_reason(self.engine.last_error, stage, stage_for))}</code>")
                 elif ev == "up":
                     await self.notify_admins("✅ Проверка рынка снова работает, сигналы идут.")
                 on_backup = bool(getattr(self.provider, "on_backup", False))

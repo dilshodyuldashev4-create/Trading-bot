@@ -70,6 +70,23 @@ class AlertHandler(logging.Handler):
         return self.net_at is not None and now - self.net_at < quiet
 
 
+def market_stalled(idle: float, interval: float, stage: str, stage_for: float, send_grace: float = 1200) -> bool:
+    """Проверка рынка давно не заканчивалась. Рассылка сигнала многим подписчикам идёт минутами —
+    это не сбой, пока она не тянется дольше send_grace секунд."""
+    if idle <= interval * 2:
+        return False
+    return not (stage.startswith("рассылка") and stage_for < send_grace)
+
+
+def stall_reason(error: str, stage: str, stage_for: float) -> str:
+    """Почему проверка рынка не проходит — понятной строкой для админа."""
+    if error:
+        return f"Последняя ошибка: {error}"
+    if stage:
+        return f"Ошибок нет, проверка не закончилась: идёт «{stage}» уже {stage_for / 60:.0f} мин"
+    return "Ошибок нет, проверка не закончилась"
+
+
 @dataclass
 class Watch:
     """Состояние «что-то не работает дольше limit секунд»: сообщить один раз и сообщить, когда починилось."""
