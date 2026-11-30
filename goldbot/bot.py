@@ -1426,7 +1426,7 @@ class App:
             if r.ok:
                 text = t(lang, "at_opened", id=s.id, side=side, symbol=html.escape(r.symbol), lot=f"{r.volume:.2f}",
                          price=f"{r.price:.2f}", sl=f"{r.sl:.2f}", tp=f"{r.tp:.2f}")
-            elif r.error in ("DUPLICATE", "EMPTY"):   # пустой счёт — без сообщений, пополнят — сделки пойдут
+            elif r.error in ("DUPLICATE", "EMPTY", "SENT"):   # пустой счёт — без сообщений, пополнят — сделки пойдут
                 continue
             else:
                 text = t(lang, "at_open_fail", id=s.id, error=trade_error_text(lang, r.error))
@@ -1435,7 +1435,7 @@ class App:
             await self._send(r.uid, lambda u=r.uid, x=text: self.bot.send_message(u, x))
         log.info("autotrade #%s: %s opened, %s failed", s.id, sum(r.ok for r in results),
                  sum(not r.ok for r in results))
-        failed = [r for r in results if not r.ok and r.error not in ("DUPLICATE", "EMPTY", "NO_MONEY", "SPREAD", "DAY_LOSS", "DAY_SIDE",
+        failed = [r for r in results if not r.ok and r.error not in ("DUPLICATE", "SENT", "EMPTY", "NO_MONEY", "SPREAD", "DAY_LOSS", "DAY_SIDE",
                                                                      "PROP_SIDE")]
         if failed:   # админу — на каких счетах сделка не открылась и почему
             lines = [f"• {html.escape(r.login or str(r.uid))} (id {r.uid}): {html.escape(r.error)}" for r in failed[:20]]
@@ -1987,6 +1987,11 @@ class App:
                     profit = t(lang, "at_closed_profit", pnl=f"{sign}{abs(e['profit']):,.2f}".replace(",", " "),
                                currency=html.escape(e.get("currency") or "USD"))
                 text = t(lang, "rc_zombie", id=e["sid"], profit=profit)
+            elif kind == "duplicate":
+                sign = "+" if e["profit"] >= 0 else "−"
+                profit = t(lang, "at_closed_profit", pnl=f"{sign}{abs(e['profit']):,.2f}".replace(",", " "),
+                           currency=html.escape(e.get("currency") or "USD"))
+                text = t(lang, "rc_duplicate", id=e["sid"], lot=f"{e['volume']:.2f}", profit=profit)
             elif kind == "reopened":
                 r = e["result"]
                 text = t(lang, "rc_reopened", id=e["sid"], lot=f"{r.volume:.2f}", price=f"{r.price:.2f}",
