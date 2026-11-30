@@ -162,7 +162,7 @@ class FeeTests(unittest.TestCase):
                     await app.usdt_new_order(7, 7, "ru", None)
                     o = (await db.usdt_pending(7))[0]
                     now_ms = int(time.time() * 1000)
-                    trs = [usdt.Transfer("ab" * 32, o["amount"] - 1_500_000, now_ms, OTHER),
+                    trs = [usdt.Transfer("ab" * 32, o["amount"] + 5_000_000, now_ms, OTHER),   # переплатил
                            usdt.Transfer("cd" * 32, o["amount"] - 9_000_000, now_ms, OTHER)]
                     with mock.patch.object(usdt.TronGrid, "incoming", mock.AsyncMock(return_value=trs)):
                         self.assertEqual(await app.usdt_by_txid(7, "ef" * 32), "usdt_tx_notfound")
@@ -172,6 +172,56 @@ class FeeTests(unittest.TestCase):
                     self.assertEqual(await db.take_usdt_conn(7), 30)
                 await db.close()
         asyncio.run(go())
+
+    def test_txid_of_someone_elses_payment_goes_to_its_owner(self):
+        """Кошелёк виден в блокчейне: чужой TxID не должен засчитаться тому, кто его прислал."""
+        async def go():
+            with tempfile.TemporaryDirectory() as d:
+                db = DB(os.path.join(d, "t.db"))
+                await db.connect()
+                app = make_app(db)
+                app._connecting = set()
+                app.fmt_dt = lambda dt: "DT"
+                cfg = dataclasses.replace(config, usdt_wallet=WALLET, usdt_price=100.0, usdt_tolerance=2.0,
+                                          admin_ids={999})
+                with mock.patch.object(botmod, "config", cfg):
+                    for uid in (7, 8):
+                        await db.add_user(uid, None, "U")
+                        await app.usdt_new_order(uid, uid, "ru", None)
+                    o8 = (await db.usdt_pending(8))[0]
+                    tr = usdt.Transfer("aa" * 32, o8["amount"], int(time.time() * 1000), OTHER)
+                    with mock.patch.object(usdt.TronGrid, "incoming", mock.AsyncMock(return_value=[tr])):
+                        self.assertEqual(await app.usdt_by_txid(7, "aa" * 32), "usdt_tx_used")
+                    self.assertEqual((await db.usdt_get(o8["id"]))["status"], "paid")
+                    self.assertEqual(len(await db.usdt_pending(7)), 1)
+                await db.close()
+        asyncio.run(go())
+
+    def test_late_transfer_after_expiry_is_still_credited(self):
+        async def go():
+            with tempfile.TemporaryDirectory() as d:
+                db = DB(os.path.join(d, "t.db"))
+                await db.connect()
+                app = make_app(db)
+                app._connecting = set()
+                app.fmt_dt = lambda dt: "DT"
+                cfg = dataclasses.replace(config, usdt_wallet=WALLET, admin_ids={999})
+                with mock.patch.object(botmod, "config", cfg):
+                    await db.add_user(7, None, "Ali")
+                    now_ms = int(time.time() * 1000)
+                    oid = await db.usdt_create(7, 7, None, 100_370_000, 30, now_ms - 7_300_000, now_ms - 100_000)
+                    old = await db.usdt_create(7, 7, None, 100_550_000, 30, now_ms - 9 * 3600_000,
+                                               now_ms - 7 * 3600_000)
+                    trs = [usdt.Transfer("late", 100_370_000, now_ms - 50_000, OTHER),
+                           usdt.Transfer("toolate", 100_550_000, now_ms - 40_000, OTHER)]
+                    with mock.patch.object(usdt.TronGrid, "incoming", mock.AsyncMock(return_value=trs)):
+                        self.assertEqual(await app.usdt_check(), 1)
+                    self.assertEqual((await db.usdt_get(oid))["status"], "paid")
+                    self.assertNotEqual((await db.usdt_get(old))["status"], "paid")   # больше 6 ч — только вручную
+                    self.assertEqual(await db.take_usdt_conn(7), 30)
+                await db.close()
+        asyncio.run(go())
+
 
 class RefDiscountTests(unittest.TestCase):
     def test_half_price_after_10_friends(self):
@@ -220,6 +270,7 @@ class AdminPaysTests(unittest.TestCase):
                     self.assertEqual(app.free_ids(), frozenset())
                     await db.extend_autotrade(999, 3)             # подарок себе (/grantauto) работает
                     self.assertTrue(await app.can_connect(999))
+                    self.assertEqual(await db.take_usdt_conn(999), 3)   # на столько дней, сколько выдали
                 await db.close()
         asyncio.run(go())
 

@@ -215,6 +215,7 @@ def trade_error_text(lang: str, error: str) -> str:
     return html.escape(error)[:150]
 
 
+USDT_LATE_MS = 6 * 3600_000   # перевод после срока заявки ещё засчитываем 6 ч (сумма всё это время занята)
 STARS_SAFE_MAX = 2500   # столько ⭐ в одном счёте Telegram принимает точно; больше — если позволяет лимит Telegram
 
 
@@ -1219,7 +1220,7 @@ class App:
                 await self.bot.send_message(chat_id, self.usdt_order_text(lang, o),
                                             reply_markup=self.usdt_order_kb(lang, o["id"]))
                 return
-        busy = await self.db.usdt_busy_amounts(int(time.time() * 1000) - 6 * 3600_000)   # +6 ч после срока
+        busy = await self.db.usdt_busy_amounts(int(time.time() * 1000) - USDT_LATE_MS)   # +6 ч после срока
         amount = usdt.pick_amount(await self.usdt_price_for(uid), busy)
         if amount is None:
             await self.bot.send_message(chat_id, t(lang, "usdt_busy"))
@@ -1240,7 +1241,8 @@ class App:
             lang = await self.lang_of(o["user_id"])
             await self._send(o["user_id"], lambda o=o, lang=lang: self.bot.send_message(
                 o["chat_id"], t(lang, "usdt_expired", amount=usdt.fmt_usdt(o["amount"]))))
-        orders = await self.db.usdt_pending()
+        # и просроченные: перевод, сделанный в последние минуты, подтверждается уже после срока заявки
+        orders = await self.db.usdt_open(now_ms - USDT_LATE_MS)
         if not orders:
             return 0
         since = min(o["created_ms"] for o in orders) - 120_000
@@ -1277,12 +1279,23 @@ class App:
             return "usdt_tx_used"
         if not orders:
             return "usdt_tx_noorder"
+        await self.usdt_check()   # сначала точные совпадения — каждому его перевод
+        if txid.lower() in {x.lower() for x in await self.db.usdt_used_tx()}:
+            return "usdt_tx_used"
+        orders = [o for o in orders if (await self.db.usdt_get(o["id"]) or {}).get("status") != "paid"]
+        if not orders:   # проверка только что нашла его перевод и уже написала об оплате
+            return "usdt_found"
         since = min(o["created_ms"] for o in orders) - 120_000
         trs = [tr for tr in await usdt.TronGrid(config.usdt_wallet, config.trongrid_api_key).incoming(since)
                if tr.tx_id.lower() == txid.lower()]
         if not trs:
             return "usdt_tx_notfound"
         tr = trs[0]
+        # кошелёк виден всем в блокчейне: чужой перевод на точную сумму чужой заявки по TxID не засчитываем
+        others = await self.db.usdt_open(now_ms - USDT_LATE_MS)
+        if any(o["user_id"] != uid and o["amount"] == tr.amount for o in others) and \
+                not any(o["amount"] == tr.amount for o in orders):
+            return "usdt_tx_other"
         for o in sorted(orders, key=lambda o: -o["created_ms"]):
             if usdt.fits_txid(o, tr, config.usdt_tolerance):
                 return "usdt_found" if await self.usdt_grant(o, tr.tx_id, tr.ts, tr.amount) else "usdt_tx_used"
@@ -2359,7 +2372,7 @@ class App:
                          + " (/newstrade)")
                 await c.message.answer(
                     f"👥 Всего: {s['total']} (заблокировали: {s['blocked']})\n"
-                    f"⭐ Выручка: {s['revenue']}\n\n"
+                    f"💰 Выручка: {s['revenue']} ⭐, {s['revenue_usdt'] / 100:.2f} USDT\n\n"
                     f"📊 Сигналов: {s['signals']}, TP: {s['tp']}, безубыток/разворот в плюсе: {s['be']}, "
                     f"SL: {s['sl']}, в плюсе: {wr}\n"
                     f"🌐 Языки: {langs or '—'}{auto}\n"

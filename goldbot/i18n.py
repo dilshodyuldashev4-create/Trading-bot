@@ -1712,12 +1712,13 @@ USDT_TEXTS: dict[str, dict[str, str]] = {
         "usdt_tx_notfound": ("Перевод с таким TxID пока не найден на нашем кошельке. Проверьте, что это USDT в сети "
                              "TRC20 на наш адрес, и пришлите ещё раз через пару минут."),
         "usdt_tx_small": "Сумма перевода меньше нужной больше чем на {tol} USDT. Напишите администратору.",
+        "usdt_tx_other": "Этот перевод совпадает с заявкой другого подписчика, поэтому автоматически не засчитан. Напишите администратору, он проверит.",
         "usdt_tx_error": "Не получилось проверить перевод, попробуйте через минуту.",
         "btn_usdt_check": "🔄 Я оплатил — проверить",
         "btn_usdt_cancel": "❌ Отменить",
         "usdt_busy": "⏳ Сейчас много открытых заявок на оплату. Попробуйте через несколько минут.",
         "usdt_expired": ("⌛️ Заявка на оплату {amount} USDT закрыта: перевод не пришёл вовремя. Если вы уже перевели — "
-                         "напишите администратору, он проверит. Новая заявка: 🤖 Автоторговля."),
+                         "бот засчитает перевод, как только он подтвердится (или пришлите сюда его TxID). Новая заявка: 🤖 Автоторговля."),
         "usdt_off": "Оплата USDT сейчас недоступна.",
         "usdt_found": "✅ Оплата найдена, автоторговля оплачена!",
         "usdt_not_yet": ("Перевод пока не найден. Обычно он появляется через 1–3 минуты после отправки. Бот проверяет "
@@ -1753,12 +1754,13 @@ USDT_TEXTS: dict[str, dict[str, str]] = {
         "usdt_tx_notfound": ("No transfer with this TxID on our wallet yet. Check it's USDT on TRC20 to our address and "
                              "send it again in a couple of minutes."),
         "usdt_tx_small": "The amount is short by more than {tol} USDT. Please message the admin.",
+        "usdt_tx_other": "This transfer matches another subscriber's order, so it was not credited automatically. Please message the admin to check it.",
         "usdt_tx_error": "Could not check the transfer, try again in a minute.",
         "btn_usdt_check": "🔄 I've paid — check",
         "btn_usdt_cancel": "❌ Cancel",
         "usdt_busy": "⏳ Too many open payment requests right now. Please try again in a few minutes.",
         "usdt_expired": ("⌛️ The request to pay {amount} USDT is closed: the transfer did not arrive in time. If you have "
-                         "already paid, message the admin and they will check. New request: 🤖 Auto trading."),
+                         "already paid, the bot will still credit it once it is confirmed (or send its TxID here). New request: 🤖 Auto trading."),
         "usdt_off": "USDT payment is not available right now.",
         "usdt_found": "✅ Payment found, auto trading is paid!",
         "usdt_not_yet": ("The transfer is not found yet. It usually shows up 1–3 minutes after sending. The bot keeps "
@@ -1793,12 +1795,13 @@ USDT_TEXTS: dict[str, dict[str, str]] = {
         "usdt_tx_notfound": ("Bu TxID bilan oʻtkazma hamyonimizda hali topilmadi. TRC20 tarmogʻida USDT ekanini va "
                              "manzil toʻgʻriligini tekshiring, bir necha daqiqadan soʻng qayta yuboring."),
         "usdt_tx_small": "Summa kerakligidan {tol} USDT dan koʻproq kam. Administratorga yozing.",
+        "usdt_tx_other": "Bu oʻtkazma boshqa obunachining buyurtmasiga mos keladi, shuning uchun avtomatik hisoblanmadi. Administratorga yozing, u tekshiradi.",
         "usdt_tx_error": "Oʻtkazmani tekshirib boʻlmadi, bir daqiqadan soʻng urinib koʻring.",
         "btn_usdt_check": "🔄 Toʻladim — tekshirish",
         "btn_usdt_cancel": "❌ Bekor qilish",
         "usdt_busy": "⏳ Hozir ochiq arizalar juda koʻp. Bir necha daqiqadan soʻng urinib koʻring.",
         "usdt_expired": ("⌛️ {amount} USDT toʻlov arizasi yopildi: oʻtkazma oʻz vaqtida kelmadi. Agar allaqachon "
-                         "oʻtkazgan boʻlsangiz, administratorga yozing, u tekshiradi. Yangi ariza: 🤖 Avtosavdo."),
+                         "oʻtkazgan boʻlsangiz, bot uni tasdiqlangach hisoblaydi (yoki bu yerga TxID yuboring). Yangi ariza: 🤖 Avtosavdo."),
         "usdt_off": "USDT bilan toʻlov hozircha mavjud emas.",
         "usdt_found": "✅ Toʻlov topildi, avtosavdo toʻlandi!",
         "usdt_not_yet": ("Oʻtkazma hali topilmadi. Odatda u yuborilgandan 1–3 daqiqa soʻng koʻrinadi. Bot oʻzi "

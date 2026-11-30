@@ -280,6 +280,9 @@ class HealthTests(unittest.TestCase):
             self.assertTrue(h.net_down())
             self.assertIn("api.telegram.org", h.net_error)
             self.assertFalse(h.net_down(now=h.net_at + 120))   # ошибок нет 2 минуты — связь есть
+            lg.error("Failed to fetch updates - %s: %s", "TelegramRetryAfter",
+                     "Telegram server says - Flood control exceeded on method 'GetUpdates'. Retry in 5 seconds.")
+            self.assertEqual(h.take(now=0), [])            # «подождите 5 секунд» при опросе — тоже не ошибка
         finally:
             lg.removeHandler(h)
 
