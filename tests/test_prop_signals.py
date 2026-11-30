@@ -47,6 +47,12 @@ class PureTests(unittest.TestCase):
         self.assertIsNone(ps.hit(tr, 2005.0))
         self.assertAlmostEqual(ps.trade_pips(tr, "tp"), 150)
 
+    def test_opposite_trade(self):
+        trades = [{"signal_id": 96, "direction": 1}]
+        self.assertEqual(ps.opposite_trade(trades, -1)["signal_id"], 96)
+        self.assertIsNone(ps.opposite_trade(trades, 1))
+        self.assertIsNone(ps.opposite_trade([], -1))
+
     def test_state_and_trading_days(self):
         t = datetime(2026, 11, 24, 10, tzinfo=timezone.utc)
         upd = ps.apply_result(sub(), 50.0, t, "Europe/Athens")
@@ -119,6 +125,42 @@ class FlowTests(unittest.TestCase):
                 await db.close_signal(sid, "tp")
                 await app.broadcast_close(s, "tp", 2930)
                 self.assertNotIn(1, [x[0] for x in app.bot.sent])
+                await db.close()
+        asyncio.run(go())
+
+    def test_no_opposite_prop_signal_while_prop_trade_is_open(self):
+        """Обычный сигнал ушёл в безубыток, проп-сделка BUY ещё открыта: SELL-сигнал проп-подписчику не даём."""
+        async def go():
+            with tempfile.TemporaryDirectory() as d:
+                db = DB(os.path.join(d, "t.db"))
+                await db.connect()
+                for uid in (1, 2):
+                    await db.add_user(uid, "u", "U")
+                    await db.set_lang(uid, "ru")
+                await db.save_prop_sub(1, "2step", "phase1", 10_000)
+                app = make_app(db)
+                st = STRATEGIES["combo"]
+
+                async def signal(d, entry, sl, tp):
+                    sid = await db.add_signal("combo", d, entry, sl, tp)
+                    s = NewSignal(sid, d, entry, sl, tp, b"PNG",
+                                  per_lang(lambda lang: format_signal(st, d, entry, sl, tp, 100, 300, "now", lang)))
+                    app.bot.sent.clear()
+                    await app.broadcast_signal(s)
+                    return sid
+
+                buy = await signal(1, 2900, 2890, 2930)
+                await db.close_signal(buy, "be", 2900)              # обычный — безубыток, проп-сделка открыта
+                self.assertEqual(len(await db.open_prop_trades(1)), 1)
+                await signal(-1, 2895, 2905, 2865)
+                to1 = [x[1] for x in app.bot.sent if x[0] == 1]
+                self.assertTrue(any("пропущен" in x and f"#{buy}" in x for x in to1))
+                self.assertFalse(any("ПРОП-СИГНАЛ" in x for x in to1))
+                self.assertEqual(len(await db.open_prop_trades(1)), 1)
+                self.assertTrue(any(x[0] == 2 for x in app.bot.sent))   # обычный SELL — как раньше
+                await app.prop_check(2915.0)                            # BUY по тейку — встречные снова можно
+                await signal(-1, 2915, 2925, 2885)
+                self.assertTrue(any("ПРОП-СИГНАЛ" in x[1] for x in app.bot.sent if x[0] == 1))
                 await db.close()
         asyncio.run(go())
 

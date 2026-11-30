@@ -686,7 +686,7 @@ class AutoTrader:
         except Exception:  # noqa: BLE001
             spec = {}
         if acc.get("prop_plan") and not min_lot:
-            vol = await self._prop_volume(acc, info, spec, sl_dist, strong)
+            vol = await self._prop_volume(acc, info, spec, sl_dist, strong, direction)
         else:
             risk = self.risk_pct * (1.0 if min_lot else size)
             if not min_lot:
@@ -823,7 +823,8 @@ class AutoTrader:
         return events
 
     # ── проп-счета ──────────────────────────────────────────────────────────
-    async def _prop_volume(self, acc: dict, info: dict, spec: dict, sl_dist: float, strong: bool = False) -> float:
+    async def _prop_volume(self, acc: dict, info: dict, spec: dict, sl_dist: float, strong: bool = False,
+                           direction: int = 0) -> float:
         """Лот на проп-счёте: не больше prop_risk_pct % (≤ 1 %) и так, чтобы стоп этой сделки вместе со
         стопами уже открытых не довёл счёт до дневного или общего лимита FundedNext."""
         balance = float(info.get("balance") or 0)
@@ -837,6 +838,10 @@ class AutoTrader:
                      if not p.get("symbol") or p.get("symbol") == acc["symbol"]]
         contract = float(spec.get("contractSize") or 100)
         await self._prop_scan_closed(acc, {str(p.get("id")) for p in positions})
+        if direction and any(_bot_side(p) == -direction for p in positions):
+            # сделка бота в другую сторону ещё открыта (у обычного сигнала мог быть безубыток, на проп-счёте его нет):
+            # встречную не открываем — в симуляции челленджей встречных сделок нет
+            raise MetaApiError("prop: opposite bot trade is open", "PROP_SIDE")
         if await self._day_stopped(acc):
             await self.db.update_prop_state(acc["id"], prop_halt="loss")
             raise MetaApiError("prop day stop after a stop loss", "PROP_DAY_LOSS")
@@ -1173,8 +1178,15 @@ def _now():
     return datetime.now(timezone.utc)
 
 
+def _bot_side(p: dict) -> int:
+    """Сторона позиции, открытой ботом (комментарий «goldbot #…»): 1 BUY, -1 SELL, 0 — чужая позиция."""
+    if not str(p.get("comment") or "").startswith("goldbot"):
+        return 0
+    return 1 if "BUY" in str(p.get("type", "")).upper() else -1
+
+
 # ошибки, после которых сверка не открывает сделку повторно: нет денег, лимиты проп-счёта, счёт не тот
-NO_REOPEN = {"EMPTY", "NO_MONEY", "TRADE_RETCODE_NO_MONEY", "PROP_LIMIT", "PROP_DAY_LOSS", "DAY_LOSS", "DAY_SIDE",
+NO_REOPEN = {"EMPTY", "NO_MONEY", "TRADE_RETCODE_NO_MONEY", "PROP_LIMIT", "PROP_DAY_LOSS", "DAY_LOSS", "DAY_SIDE", "PROP_SIDE",
              "DUPLICATE", "NO_ACCOUNT",
              "REAL_NOT_ALLOWED", "DEMO_NOT_ALLOWED", "READ_ONLY", "BROKER_SETUP", "TRADE_RETCODE_TRADE_DISABLED"}
 
