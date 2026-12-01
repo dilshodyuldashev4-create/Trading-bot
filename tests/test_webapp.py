@@ -298,6 +298,36 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         _, j = await self.post("market")
         self.assertEqual(j["open"][0]["id"], sid)
 
+    async def test_prop_history(self):
+        """Закрытые проп-сделки видны во вкладке «Проп»: итог, уровни, $ и R; отказанные и чужие — нет."""
+        _, j = await self.post("prop", {"action": "save", "plan": "2step", "stage": "phase1", "size": 10000})
+        self.assertEqual(j["prop_hist"]["n"], 0)
+        a = await self.db.add_signal("combo", 1, 2600.0, 2595.0, 2610.0, prop_only=True)
+        b = await self.db.add_signal("combo", -1, 2620.0, 2630.0, 2600.0, prop_only=True)
+        c = await self.db.add_signal("combo", 1, 2640.0, 2635.0, 2650.0, prop_only=True)
+        await self.db.add_prop_trade(a, 7, 1, 2600.0, 2595.0, 2610.0, 0.5)    # TP: 100 пипсов = 2R
+        await self.db.add_prop_trade(b, 7, -1, 2620.0, 2630.0, 2600.0, 0.5)   # SL: −100 пипсов = −1R
+        await self.db.add_prop_trade(c, 7, 1, 2640.0, 2635.0, 2650.0, 0.5)    # отказался
+        await self.db.add_prop_trade(a, 8, 1, 2600.0, 2595.0, 2610.0, 0.5)    # чужая
+        from goldbot.lots import money
+        await self.db.close_prop_trade(a, 7, "tp", money(0.5, 100))
+        await self.db.close_prop_trade(b, 7, "sl", money(0.5, -100))
+        await self.db.set_prop_declined(c, 7, True)
+        await self.db.close_prop_trade(c, 7, "tp", None)
+        await self.db.close_prop_trade(a, 8, "tp", money(0.5, 100))
+        _, j = await self.post("state")
+        h = j["prop_hist"]
+        self.assertEqual((h["n"], h["wins"]), (2, 1))
+        self.assertEqual({x["id"] for x in h["trades"]}, {a, b})
+        by = {x["id"]: x for x in h["trades"]}
+        self.assertEqual((by[a]["status"], by[a]["r"], by[a]["pips"], by[a]["lot"]), ("tp", 2.0, 100.0, 0.5))
+        self.assertEqual((by[b]["status"], by[b]["r"]), ("sl", -1.0))
+        self.assertAlmostEqual(h["usd"], money(0.5, 100) + money(0.5, -100))
+        self.assertAlmostEqual(h["r"], 1.0)
+        await self.post("prop", {"action": "off"})
+        _, j = await self.post("state")
+        self.assertIsNone(j["prop_hist"])
+
     async def test_old_expired_trial_still_free(self):
         await self.post("state")
         await self.db.conn.execute("UPDATE users SET trial_until=? WHERE id=7",

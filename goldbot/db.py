@@ -846,6 +846,13 @@ class DB:
         cur = await self.conn.execute(q, args)
         return [dict(r) for r in await cur.fetchall()]
 
+    async def closed_prop_trades(self, uid: int, limit: int = 100) -> list[dict]:
+        """Закрытые проп-сделки пользователя (без тех, от которых он отказался), новые сверху — история в приложении."""
+        cur = await self.conn.execute(
+            "SELECT * FROM prop_trades WHERE user_id=? AND status!='open' AND declined=0 "
+            "ORDER BY COALESCE(closed_at, created_at) DESC, signal_id DESC LIMIT ?", (uid, limit))
+        return [dict(r) for r in await cur.fetchall()]
+
     async def get_prop_trade(self, sid: int, uid: int) -> dict | None:
         cur = await self.conn.execute("SELECT * FROM prop_trades WHERE signal_id=? AND user_id=?", (sid, uid))
         row = await cur.fetchone()
