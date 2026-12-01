@@ -89,6 +89,9 @@ class Config:
         k.strip(): float(v) for k, v in (x.split(":") for x in os.getenv(
             "STRATEGY_RISK", "squeeze:1.5,donchian_h1:1.5,days5:1.5,amd:1.5,kama_h4:1.5,klinger_h4:1.5,"
                              "asia:0.6,liq_m15:0.6,donchian:0.6").split(",") if ":" in x)})
+    # потолок множителя лота (согласие × объём × вес стратегии): не больше SIZE_CAP % риска при базовом 1 %
+    # (reports/trade_0112_research.md: ×1.5 — худший день −6.7 % вместо −9.1 %, прибыль +675 % вместо +884 %); 0 — без потолка
+    size_cap: float = float(os.getenv("SIZE_CAP", "1.5"))
     volume_bars: int = int(os.getenv("VOLUME_BARS", "20"))
     volume_low: float = float(os.getenv("VOLUME_LOW", "1.0"))
     volume_high: float = float(os.getenv("VOLUME_HIGH", "1.5"))
@@ -112,7 +115,26 @@ class Config:
         x.strip() for x in os.getenv("NEWS_PAUSE_IMPACT", "High").split(",") if x.strip())
 
     # 1 — не давать сигнал против сильного фона новостей (оценка Claude раз в час); 0 — только писать фон
-    news_filter: bool = os.getenv("NEWS_FILTER", "0") not in ("0", "false", "no", "")
+    news_filter: bool = os.getenv("NEWS_FILTER", "1") not in ("0", "false", "no", "")
+    # как часто обновлять оценку фона новостей, минут (раньше — раз в час)
+    news_bias_min: int = int(os.getenv("NEWS_BIAS_MIN", "15"))
+    # срочные новости: каждые NEWS_BREAKING_SEC секунд — новые заголовки из NEWS_BREAKING_FEEDS, оценка Claude только
+    # если появились новые. Сильная новость — NEWS_BREAKING_BLOCK_MIN минут без сигналов против неё и сигнал «news» в её
+    # сторону с лотом × NEWS_SIGNAL_SIZE (NEWS_SIGNALS=0 — только блокировать). NEWS_BREAKING_SEC=0 — выключить
+    news_breaking_sec: int = int(os.getenv("NEWS_BREAKING_SEC", "120"))
+    news_signals: bool = os.getenv("NEWS_SIGNALS", "1") not in ("0", "false", "no", "")
+    news_signal_size: float = float(os.getenv("NEWS_SIGNAL_SIZE", "0.5"))
+    news_breaking_block_min: int = int(os.getenv("NEWS_BREAKING_BLOCK_MIN", "60"))
+    news_breaking_feeds: tuple[str, ...] = tuple(
+        u.strip() for u in os.getenv(
+            "NEWS_BREAKING_FEEDS",
+            # FXStreet напрямую (раньше с сервера отвечал 403 — тогда остаются остальные) и через Google News,
+            # ForexLive — быстрая лента срочных заголовков, Google News за последний час
+            "https://www.fxstreet.com/rss/news,"
+            "https://news.google.com/rss/search?q=site:fxstreet.com+gold+OR+XAUUSD+when:1h&hl=en-US&gl=US&ceid=US:en,"
+            "https://www.forexlive.com/feed/news,"
+            "https://news.google.com/rss/search?q=gold+OR+XAUUSD+OR+Fed+OR+war+OR+missile+OR+sanctions+OR+tariffs"
+            "+when:1h&hl=en-US&gl=US&ceid=US:en").split(",") if u.strip())
 
     # за сколько минут до важной новости США закрывать открытые сделки и предупреждать всех (0 — выкл.)
     news_close_min: int = int(os.getenv("NEWS_CLOSE_MIN", "30"))

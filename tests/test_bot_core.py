@@ -741,3 +741,125 @@ class AtrStopTests(unittest.TestCase):
                 self.assertEqual(eng.sl_tp_pips(df)[0], 500)          # не меньше минимума
                 await db.close()
         run(go())
+
+
+class BreakingNewsTests(unittest.TestCase):
+    def _engine(self, db, prov, sent, keys="squeeze"):
+        async def on_signal(s):
+            sent.append(s)
+
+        async def on_close(s, status, price):
+            pass
+        return SignalEngine(db, prov, keys, 1000, 2000, "UTC", on_signal, on_close)
+
+    def test_strong_news_gives_signal_and_blocks_opposite(self):
+        """Сильная срочная новость: сигнал «news» в её сторону с половинным лотом, стратегии против — нет."""
+        async def go():
+            with tempfile.TemporaryDirectory() as d:
+                db = DB(os.path.join(d, "t.db"))
+                await db.connect()
+                sent = []
+                df = m5_frame(days=6, start="2025-03-03 00:00")
+                prov = Replay(df, start=600)
+                eng = self._engine(db, prov, sent)
+                calls = []
+
+                async def breaking(market):
+                    calls.append(market)
+                    return {"bias": "bullish", "strength": "strong", "reason": "удар по Ирану",
+                            "headlines": ["Missile strike"]}
+                eng.news_breaking, eng.news_signal_every, eng.news_signal_size = breaking, 120, 0.5
+
+                async def direction(df_, now_, st=None):
+                    return -1                                   # стратегия хочет SELL
+                eng.direction = direction
+                t = (df.index[prov.pos - 1] + pd.Timedelta(minutes=5)).tz_localize("UTC")
+                await eng.tick(now=t)
+                self.assertEqual(len(calls), 1)
+                self.assertEqual([(s.key, s.direction, s.size) for s in sent], [("news", 1, 0.5)])
+                self.assertIn("удар по Ирану", sent[0].text)
+                prov.step(3)
+                t += pd.Timedelta(minutes=15)
+                await eng.tick(now=t)                           # следующая свеча: стратегия хочет SELL
+                self.assertEqual([s.key for s in sent], ["news"], "SELL против новости не должен прийти")
+                self.assertIsNotNone(eng.breaking_against(-1, t))
+                self.assertIsNone(eng.breaking_against(-1, t + pd.Timedelta(hours=2)))
+                await db.close()
+        run(go())
+
+    def test_weak_news_changes_nothing(self):
+        async def go():
+            with tempfile.TemporaryDirectory() as d:
+                db = DB(os.path.join(d, "t.db"))
+                await db.connect()
+                sent = []
+                df = m5_frame(days=6, start="2025-03-03 00:00")
+                prov = Replay(df, start=600)
+                eng = self._engine(db, prov, sent)
+
+                async def breaking(market):
+                    return {"bias": "bearish", "strength": "moderate", "reason": "", "headlines": []}
+                eng.news_breaking, eng.news_signal_every = breaking, 120
+                t = (df.index[prov.pos - 1] + pd.Timedelta(minutes=5)).tz_localize("UTC")
+                await eng.tick(now=t)
+                self.assertEqual(sent, [])
+                self.assertIsNone(eng.breaking)
+                await db.close()
+        run(go())
+
+
+class SizeCapTests(unittest.TestCase):
+    def test_lot_multiplier_capped(self):
+        async def go():
+            with tempfile.TemporaryDirectory() as d:
+                db = DB(os.path.join(d, "t.db"))
+                await db.connect()
+                sent = []
+
+                async def on_signal(s):
+                    sent.append(s)
+                df = m5_frame(days=6, start="2025-03-03 00:00")
+                prov = Replay(df, start=600)
+                eng = SignalEngine(db, prov, "squeeze", 1000, 2000, "UTC", on_signal, None)
+                eng.strategy_risk = {"squeeze": 1.5}
+                eng.confluence_min, eng.confluence_single, eng.confluence_strong = 60, 1.5, 1.5
+                eng.size_cap = 1.5
+
+                async def direction(df_, now_, st=None):
+                    return 1
+                eng.direction = direction
+                t = (df.index[prov.pos - 1] + pd.Timedelta(minutes=5)).tz_localize("UTC")
+                await eng.tick(now=t)
+                prov.step(3)
+                await eng.tick(now=t + pd.Timedelta(minutes=15))
+                self.assertEqual([s.size for s in sent], [1.5])      # 1.5 × 1.5 = 2.25 → потолок 1.5
+                await db.close()
+        run(go())
+
+
+class BreakingFeedTests(unittest.TestCase):
+    def test_only_new_headlines_go_to_claude(self):
+        import time as _t
+        from goldbot.news import NewsService
+
+        async def go():
+            ns = NewsService(("a",), "m")
+            feed = [{"title": "Gold rises on Fed", "summary": "", "ts": _t.time() - 60}]
+            asked = []
+
+            async def fetch_all(feeds):
+                return list(feed)
+
+            async def ask(items, market, system=None):
+                asked.append([i["title"] for i in items])
+                return {"bias": "bullish", "strength": "strong", "reason": "x"}
+            ns._fetch_all, ns._ask_bias = fetch_all, ask
+            self.assertIsNone(await ns.breaking())             # первый раз только запоминаем
+            self.assertIsNone(await ns.breaking())             # нового нет
+            feed.insert(0, {"title": "Missile attack on Israel", "summary": "", "ts": _t.time()})
+            r = await ns.breaking()
+            self.assertEqual(asked, [["Missile attack on Israel"]])
+            self.assertEqual(r["headlines"], ["Missile attack on Israel"])
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test"}):
+            run(go())

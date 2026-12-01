@@ -375,7 +375,8 @@ class App:
         self.db = DB(config.db_path)
         self._release_lock = asyncio.Lock()  # одна рассылка об обновлении за раз
         self._chart_busy: set[int] = set()     # у кого сейчас готовится разбор скриншота
-        self.news = NewsService(config.news_feeds, config.anthropic_model)
+        self.news = NewsService(config.news_feeds, config.anthropic_model, breaking_feeds=config.news_breaking_feeds)
+        self.news.bias_ttl = max(60, config.news_bias_min * 60)
         self.provider = make_provider(config)
         self.engine = SignalEngine(self.db, self.provider, config.strategy, config.sl_pips, config.tp_pips,
                                    config.display_tz, self.broadcast_signal, self.broadcast_close,
@@ -398,6 +399,12 @@ class App:
         self.engine.confluence_strong = config.confluence_strong
         self.engine.volume_bars = config.volume_bars
         self.engine.strategy_risk = dict(config.strategy_risk)
+        self.engine.size_cap = config.size_cap
+        self.engine.news_breaking = self.news.breaking
+        self.engine.news_signal_every = config.news_breaking_sec
+        self.engine.news_signals = config.news_signals
+        self.engine.news_signal_size = config.news_signal_size
+        self.engine.breaking_block_min = config.news_breaking_block_min
         self.engine.volume_low, self.engine.volume_high = config.volume_low, config.volume_high
         self.engine.volume_cut, self.engine.volume_boost = config.volume_cut, config.volume_boost
         self.engine.news_pause_min = config.news_pause_min

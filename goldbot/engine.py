@@ -142,6 +142,13 @@ def news_event_line(ev: dict, tz: str, lang: str = "ru") -> str:
     return "\n\n" + t(lang, "news_event", title=html.escape(ev.get("title") or ""), time=when)
 
 
+def breaking_line(info: dict, lang: str = "ru") -> str:
+    """Строка в сигнале по срочной новости: какая новость и сам заголовок."""
+    heads = info.get("headlines") or []
+    return "\n\n" + t(lang, "news_breaking", reason=html.escape(info.get("reason") or ""),
+                        title=html.escape(heads[0] if heads else ""))
+
+
 def news_line(info: dict | None, d: int, lang: str = "ru") -> str:
     """Строка о фоне новостей в сигнале (если есть оценка Claude)."""
     if not info or info.get("bias") not in ("bullish", "bearish", "neutral"):
@@ -225,6 +232,18 @@ class SignalEngine:
         self.confluence_min = 0
         self.confluence_single = 1.0
         self.confluence_strong = 1.0
+        # потолок множителя лота (согласие × объём × вес стратегии) — не больше size_cap % риска при базовом 1 %
+        # (reports/trade_0112_research.md); 0 — без потолка
+        self.size_cap = 0.0
+        # срочные новости: news_breaking(market) → оценка свежих заголовков; раз в news_signal_every секунд.
+        # Сильная новость — сигнал в её сторону (лот × news_signal_size) и breaking_block_min минут без сигналов против
+        self.news_breaking: Optional[Callable[[str], Awaitable[dict | None]]] = None
+        self.news_signal_every = 0
+        self.news_signal_size = 0.5
+        self.news_signals = True       # False — только блокировать сигналы против новости, свой сигнал не давать
+        self.breaking_block_min = 60
+        self._breaking_check = 0.0
+        self.breaking: tuple[int, pd.Timestamp, dict] | None = None   # (сторона, до какого времени, оценка)
         self.recent: dict[str, tuple[pd.Timestamp, int]] = {}   # стратегия → (свеча, направление) последнего сигнала
         # тиковый объём сигнальной свечи против среднего за volume_bars прошлых: < volume_low — лот × volume_cut,
         # > volume_high — × volume_boost (reports/edge_research.md; 0 свечей — выключено)
@@ -592,6 +611,10 @@ class SignalEngine:
         cache: dict[str, pd.DataFrame] = {}
         result = None
         fresh_dirs: set[int] = set()   # стороны сигналов, уже данных на этой проверке
+        try:
+            result = await self._breaking_tick(now, cache, open_keys, open_dirs, fresh_dirs)
+        except Exception:  # noqa: BLE001 — без срочных новостей работаем по графику
+            log.exception("breaking news")
         for st in self.strategies:
             ns = await self._tick_strategy(st, now, price, cache, open_keys, open_dirs, fresh_dirs)
             result = ns or result
@@ -691,6 +714,11 @@ class SignalEngine:
         d = raw
         if d == 0:
             return None
+        against_news = self.breaking_against(d, now)
+        if against_news:
+            log.info("signal skipped (%s): %s against breaking news: %s", st.key, "BUY" if d == 1 else "SELL",
+                     against_news.get("reason"))
+            return None
         prop_skip = await self.prop_news(now) is not None
         if prop_only and prop_skip:
             log.info("signal skipped (%s): prop only, strong US news soon", st.key)
@@ -728,6 +756,16 @@ class SignalEngine:
             log.info("signal skipped (%s): %s news background against %s", st.key, strength,
                      "BUY" if d == 1 else "SELL")
             return None
+        size = self.size_for(st.key, bar, d) * self.volume_mult(df) * self.strategy_risk.get(st.key, 1.0)
+        return await self._emit(st, df, d, now, price, size, open_keys, open_dirs, fresh_dirs,
+                                lambda lang: news_line(info, d, lang) + (news_event_line(ev, self.tz, lang) if news_mode else ""),
+                                strong=side == d and strength == "strong", prop_only=prop_only, prop_skip=prop_skip)
+
+    async def _emit(self, st: LiveStrategy, df: pd.DataFrame, d: int, now: pd.Timestamp, price: float, size: float,
+                    open_keys: set, open_dirs: set, fresh_dirs: set, tail: Callable[[str], str],
+                    strong: bool = False, prop_only: bool = False, prop_skip: bool = False) -> NewSignal:
+        """Записывает сигнал и рассылает его. tail(lang) — строки в конце текста (фон новостей и т. п.)."""
+        tf = st.timeframe
         # до этого места могли пройти секунды и минуты (свечи, оценка новостей) — вход по свежей цене
         entry = await self.fresh_price() or price
         sl_p, tp_p, tp1_p = self.targets(df, st.key)
@@ -735,7 +773,9 @@ class SignalEngine:
         tp = entry + d * tp_p * PIP
         tp1 = entry + d * tp1_p * PIP if tp1_p else None
         part = self.partial_pct if tp1 else 0.0
-        size = round(self.size_for(st.key, bar, d) * self.volume_mult(df) * self.strategy_risk.get(st.key, 1.0), 4)
+        if self.size_cap > 0:
+            size = min(size, self.size_cap)
+        size = round(size, 4)
         sid = await self.db.add_signal(st.key, d, entry, sl, tp, tp1, part, prop_only=prop_only, size=size)
         if prop_only:
             log.info("signal #%s (%s) only for prop accounts: ADX %.0f ≥ %g", sid, st.key, self.last_adx, self.adx_max)
@@ -748,15 +788,65 @@ class SignalEngine:
         ns = NewSignal(sid, d, entry, sl, tp, img,
                        per_lang(lambda lang: with_partial(format_signal(st, d, entry, sl, tp, sl_p, tp_p, when, lang),
                                                           tp1, tp1_p, part, lang)
-                                + news_line(info, d, lang)
-                                + (news_event_line(ev, self.tz, lang) if news_mode else "")),
+                                + tail(lang)),
                        lambda **kw: render_signal(df, d, entry, kw.pop("sl", sl), kw.pop("tp", tp), title, tz=self.tz,
                                                   **{"tp1": tp1, **kw}), sl_p, tp_p,
-                       strong=side == d and strength == "strong", tp1=tp1, tp1_pips=tp1_p, part=part,
+                       strong=strong, tp1=tp1, tp1_pips=tp1_p, part=part,
                        prop_only=prop_only, size=size, prop_skip=prop_skip, key=st.key)
         self.busy(f"рассылка сигнала #{sid}")
         await self.on_signal(ns)
         return ns
+
+    def breaking_against(self, d: int, now: pd.Timestamp) -> dict | None:
+        """Недавняя сильная срочная новость против стороны d — её оценка (сигнал против не даём), иначе None."""
+        if self.breaking is None:
+            return None
+        side, until, info = self.breaking
+        if now >= until:
+            self.breaking = None
+            return None
+        return info if side == -d else None
+
+    async def _breaking_tick(self, now: pd.Timestamp, cache: dict, open_keys: set, open_dirs: set,
+                             fresh_dirs: set) -> NewSignal | None:
+        """Раз в news_signal_every секунд — свежие заголовки. Сильная новость: запоминаем её сторону (сигналы против
+        не даём breaking_block_min минут) и даём сигнал «news» в её сторону с половинным лотом."""
+        if self.news_breaking is None or self.news_signal_every <= 0:
+            return None
+        if time.monotonic() - self._breaking_check < self.news_signal_every:
+            return None
+        self._breaking_check = time.monotonic()
+        info = await self.news_breaking(await self.market_text(now))
+        if not info or info.get("strength") != "strong":
+            return None
+        d = {"bullish": 1, "bearish": -1}.get(info.get("bias"), 0)
+        if d == 0:
+            return None
+        self.breaking = (d, now + pd.Timedelta(minutes=self.breaking_block_min), info)
+        side = "BUY" if d == 1 else "SELL"
+        log.info("breaking news → %s: %s", side, info.get("reason"))
+        if not self.news_signals:
+            return None
+        if await self.day_closed(now):
+            return None
+        if "news" in open_keys or d in fresh_dirs:
+            return None   # сделка по новости уже открыта или в эту сторону сигнал уже был на этой проверке
+        if -d in open_dirs:
+            log.info("news signal skipped: %s while an opposite trade is open", side)
+            return None   # как у стратегий: встречный сигнал, пока открыта сделка в другую сторону, не даём
+        hot = await self.news_hot(now) if self.news_pause_min > 0 else None
+        if hot is not None:
+            return None   # момент выхода новости из календаря — рывки в обе стороны
+        st = STRATEGIES["news"]
+        df = await self._candles(st.timeframe, now, cache)
+        if df.empty:
+            return None
+        self.dfs[st.timeframe] = df
+        price = await self.fresh_price() or self.last_price
+        if not price:
+            return None
+        return await self._emit(st, df, d, now, price, self.news_signal_size, open_keys, open_dirs, fresh_dirs,
+                                lambda lang: breaking_line(info, lang), prop_skip=True)
 
     def adx_filtered(self, st: LiveStrategy, df: pd.DataFrame) -> bool:
         """Пробой при сильном разгоне рынка (ADX ≥ adx_max) — сигнал только для проп-счетов (reports/ideas_research.md)."""
