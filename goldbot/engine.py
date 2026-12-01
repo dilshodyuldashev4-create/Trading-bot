@@ -48,6 +48,7 @@ class NewSignal:
     prop_only: bool = False       # только для проп-счетов (пробой при сильном разгоне рынка, ADX)
     size: float = 1.0             # множитель лота на обычных счетах и в сигнале (согласие стратегий)
     prop_skip: bool = False       # скоро NFP / CPI / ФРС: на проп-счета и в проп-сигналы не идёт
+    key: str = ""                 # стратегия (вес риска на проп-счетах, PROP_STRATEGY_RISK)
 
     @property
     def text(self) -> str:
@@ -748,7 +749,7 @@ class SignalEngine:
                        lambda **kw: render_signal(df, d, entry, kw.pop("sl", sl), kw.pop("tp", tp), title, tz=self.tz,
                                                   **{"tp1": tp1, **kw}), sl_p, tp_p,
                        strong=side == d and strength == "strong", tp1=tp1, tp1_pips=tp1_p, part=part,
-                       prop_only=prop_only, size=size, prop_skip=prop_skip)
+                       prop_only=prop_only, size=size, prop_skip=prop_skip, key=st.key)
         self.busy(f"рассылка сигнала #{sid}")
         await self.on_signal(ns)
         return ns

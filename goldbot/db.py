@@ -678,7 +678,7 @@ class DB:
         """Все сделки автоторговли со статусом open или error, с данными их сигнала."""
         cur = await self.conn.execute(
             "SELECT t.*, s.status AS signal_status, s.direction, s.entry, s.sl, s.tp, s.part_at, s.created_at "
-            "AS signal_at, s.closed_at AS signal_closed_at, s.prop_only, s.size FROM auto_trades t JOIN signals s ON s.id=t.signal_id "
+            "AS signal_at, s.closed_at AS signal_closed_at, s.prop_only, s.size, s.strategy FROM auto_trades t JOIN signals s ON s.id=t.signal_id "
             "WHERE t.status IN ('open','error') AND t.signal_id>0")
         return [dict(r) for r in await cur.fetchall()]
 
@@ -858,6 +858,23 @@ class DB:
             (status, pnl, _iso(now()), sid, uid))
         await self.conn.commit()
         return cur.rowcount > 0
+
+    async def prop_day_r(self, since: datetime) -> float:
+        """Итог проп-потока с since в R (каждый проп-сигнал один раз): тейк +тейк/стоп, стоп −1, перед новостью — по
+        результату одной из сделок. Нужен для стопа дня «только если день в минусе» (PROP_DAY_NEG_ONLY)."""
+        cur = await self.conn.execute(
+            "SELECT signal_id, MAX(entry), MAX(sl), MAX(tp), MAX(status), MAX(pnl / NULLIF(lot, 0)) FROM prop_trades "
+            "WHERE status != 'open' AND closed_at >= ? GROUP BY signal_id", (_iso(since),))
+        total = 0.0
+        for _, e, sl, tp, st, pnl_per_lot in await cur.fetchall():
+            dist = abs(e - sl) or 1e-9
+            if st == "tp":
+                total += abs(tp - e) / dist
+            elif st == "sl":
+                total -= 1.0
+            elif pnl_per_lot is not None:
+                total += pnl_per_lot / (100 * dist)
+        return total
 
     async def set_prop_declined(self, sid: int, uid: int, declined: bool) -> None:
         await self.conn.execute("UPDATE prop_trades SET declined=? WHERE signal_id=? AND user_id=?",
