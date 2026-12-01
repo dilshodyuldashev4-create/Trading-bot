@@ -23,6 +23,8 @@ class FakeApi:
         self.bid, self.ask, self.equity, self.currency = bid, ask, equity, currency
         self.calls, self.trades, self.removed = [], [], []
         self.open_positions: dict[str, set[str]] = {}
+        self.comments: dict[str, str] = {}
+        self.history: list[dict] = []   # история ордеров (history_orders)
         self.n = 0
         self.polls = 0
         self.orphans = []
@@ -66,13 +68,18 @@ class FakeApi:
         return {"bid": self.bid, "ask": self.ask}
 
     async def positions(self, acc_id, region):
-        return [{"id": p} for p in self.open_positions.get(acc_id, set())]
+        return [{"id": p, "comment": self.comments.get(p, ""), "volume": 0.05}
+                for p in self.open_positions.get(acc_id, set())]
+
+    async def history_orders(self, acc_id, region, start, end):
+        return [o for o in self.history if o.get("acc") == acc_id]
 
     async def trade(self, acc_id, region, req):
         self.trades.append((acc_id, req))
         if req["actionType"].startswith("ORDER_TYPE"):
             pid = str(1000 + len(self.trades))
             self.open_positions.setdefault(acc_id, set()).add(pid)
+            self.comments[pid] = req.get("comment", "")
             return {"stringCode": "TRADE_RETCODE_DONE", "orderId": pid, "positionId": pid}
         self.open_positions[acc_id].discard(req["positionId"])
         return {"stringCode": "TRADE_RETCODE_DONE"}
@@ -92,6 +99,7 @@ async def make_db(d):
 
 def trader(db, api, **kw):
     kw.setdefault("retry_delays", (0, 0))
+    kw.setdefault("lost_waits", (0,))
     return at.AutoTrader(db, api, poll=0, **kw)
 
 
@@ -194,10 +202,7 @@ class AutoTraderTests(unittest.TestCase):
                     await orig_trade(acc_id, region, rq)
                     raise at.MetaApiError("MetaApi did not answer in 90s", "TIMEOUT")
 
-                async def positions(acc_id, region):
-                    return [{"id": p, "comment": "goldbot #6", "volume": 0.05}
-                            for p in api.open_positions.get(acc_id, set()) if p == str(1000 + len(api.trades))]
-                api.trade, api.positions = trade, positions
+                api.trade = trade
                 n = len(api.trades)
                 res = await tr.open_signal(6, 1, 20, 30)
                 self.assertTrue(res[0].ok, res[0].error)

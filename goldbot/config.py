@@ -242,11 +242,23 @@ class Config:
     # защита проп-счёта (см. reports/challenge_research.md): после стольких Stop Loss за день — до завтра без новых
     # сделок (0 — выкл.); баланс ниже размера счёта на PROP_DD_PCT % — риск × PROP_DD_MULT (0 — выкл.)
     prop_day_losses: int = int(os.getenv("PROP_DAY_LOSSES", "1"))
+    # 1 — стоп дня только если день после этого стопа в минусе (тейк раньше в тот же день — торговля идёт дальше);
+    # вместе с PROP_STRATEGY_RISK этап 1 2-Step за 24 дня вместо 29, провалов нет (reports/prop_speed2_research.md)
+    prop_day_neg_only: bool = os.getenv("PROP_DAY_NEG_ONLY", "1") not in ("0", "false", "no", "")
+    # множитель риска проп-сделки по стратегии (выбран по первой половине истории, проверен на второй); 1 у остальных
+    prop_strategy_risk: dict[str, float] = field(default_factory=lambda: {
+        k.strip(): float(v) for k, v in (x.split(":") for x in os.getenv(
+            "PROP_STRATEGY_RISK", "squeeze:1.5,days5:1.5,asia:1.5,kama_h4:1.5,amd:1.5,donchian:0.6,klinger_h4:0.6"
+        ).split(",") if ":" in x)})
     prop_dd_pct: float = float(os.getenv("PROP_DD_PCT", "2"))
     prop_dd_mult: float = float(os.getenv("PROP_DD_MULT", "0.25"))
     # тейк проп-счёта в стопах, когда включена фиксация части (PARTIAL_R): 1.5 — как раньше (3 ATR при стопе 2 ATR).
     # Фиксация, безубыток и закрытие при развороте на проп-счетах не делаются — по симуляции челленджей с ними хуже
-    prop_tp_r: float = float(os.getenv("PROP_TP_R", "1.5"))
+    # PROP_SL_MULT: стоп проп-сделки — во столько раз дальше стопа сигнала (лот меньше, риск в $ тот же);
+    # с PROP_SL_MULT=2 и PROP_TP_R=2 (стоп и тейк по 4 ATR) прибыльных 59 % вместо 45 %, прибыль ×2, этап 1 челленджа
+    # за 29 дней вместо 65 (reports/prop_winrate_research.md). 1 и 1.5 — как было до 01.12.2026
+    prop_tp_r: float = float(os.getenv("PROP_TP_R", "2"))
+    prop_sl_mult: float = max(1.0, float(os.getenv("PROP_SL_MULT", "2")))
     # 1 — на проп-счетах тоже фиксация части, безубыток и закрытие при развороте (тогда PROP_TP_R не используется)
     prop_partial: bool = os.getenv("PROP_PARTIAL", "0") not in ("0", "false", "no", "")
     # прогноз челленджа: медиана дней до цели этапа по симуляции (reports/challenge_research.md, обе защиты)

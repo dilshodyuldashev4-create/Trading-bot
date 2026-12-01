@@ -265,7 +265,7 @@ class WebApp:
             if s.get("prop_only") and not tr:
                 continue
             if tr:   # пользователю он пришёл как проп-сигнал: свой проп-тейк, без частичной фиксации
-                s = {**s, "tp": tr["tp"], "tp1": None, "part_at": None, "prop_only": 1}
+                s = {**s, "sl": tr["sl"], "tp": tr["tp"], "tp1": None, "part_at": None, "prop_only": 1}
             out.append({**s, "_prop": tr})
         # проп-сделка ещё открыта, а сам сигнал уже закрыт (у проп-сделки свой тейк) — тоже показываем
         shown = {s["id"] for s in out}

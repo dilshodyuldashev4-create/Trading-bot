@@ -117,7 +117,7 @@ RU = [
                         "проп-сделки не открывает. На истории XAUUSD с декабря 2023 года челлендж 2-Step без этой "
                         "защиты не проходил примерно 1 раз из 5, с ней — ни разу из ~640 попыток."},
         {"t": "list", "x": ["Риск на сделку — {prop_risk}% счёта, на сильном сигнале {prop_strong}%, никогда больше 1%.",
-                            "Все открытые сделки вместе — не больше 1.5% счёта.",
+                            "Все открытые сделки вместе — не больше 2.5% счёта.",
                             "За день — не больше 3% и всегда с запасом до лимита фирмы.",
                             "Баланс ниже начального на 2% — риск снижается в 4 раза, пока счёт не восстановится."]},
     ], "Stellar 1-Step на $10 000, дневной лимит 3% ($300). Закрыто −$150, открытая сделка в −$60. "
@@ -256,7 +256,7 @@ EN = [
                         "FundedNext midnight. On XAUUSD history since December 2023 the 2-Step challenge failed about "
                         "1 time in 5 without this guard, and not once in ~640 attempts with it."},
         {"t": "list", "x": ["Risk per trade — {prop_risk}% of the account, {prop_strong}% on a strong signal, never above 1%.",
-                            "All open trades together — no more than 1.5% of the account.",
+                            "All open trades together — no more than 2.5% of the account.",
                             "Per day — no more than 3% and always with a buffer before the firm's limit.",
                             "Balance 2% below start — risk drops 4 times until the account recovers."]},
     ], "Stellar 1-Step of $10,000, daily limit 3% ($300). Closed −$150, an open trade at −$60. "
@@ -393,7 +393,7 @@ UZ = [
                         "tunigacha yangi prop-bitim ochmaydi. 2023-yil dekabridan beri XAUUSD tarixida 2-Step "
                         "chellenji bu himoyasiz taxminan 5 tadan 1 marta oʻtmagan, himoya bilan ~640 urinishda bir marta ham."},
         {"t": "list", "x": ["Bitimga xavf — hisobning {prop_risk}%, kuchli signalda {prop_strong}%, hech qachon 1% dan ortiq emas.",
-                            "Barcha ochiq bitimlar birga — hisobning 1.5% dan oshmaydi.",
+                            "Barcha ochiq bitimlar birga — hisobning 2.5% dan oshmaydi.",
                             "Kuniga — 3% dan oshmaydi va har doim firma limitigacha zaxira bilan.",
                             "Balans boshlangʻichdan 2% past — hisob tiklanguncha xavf 4 marta kamayadi."]},
     ], "Stellar 1-Step $10 000, kunlik limit 3% ($300). Yopilgan −$150, ochiq bitim −$60 da. "

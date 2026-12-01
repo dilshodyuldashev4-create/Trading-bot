@@ -85,6 +85,32 @@ class GuardTraderTests(unittest.TestCase):
                 await db.close()
         run(go())
 
+    def test_day_stop_only_when_balance_below_day_start(self):
+        """PROP_DAY_NEG_ONLY: был стоп, но баланс за день не в минусе — торгуем дальше; в минусе — стоп дня."""
+        async def go():
+            with tempfile.TemporaryDirectory() as d:
+                db = await make_db(d)
+                api = PropApi(equity=25_000.0)
+                tr = at.AutoTrader(db, api, poll=0, retry_delays=(0, 0), prop_day_neg_only=True,
+                                   prop_strategy_risk={"squeeze": 1.5})
+                await tr.connect(1, "mt5", "FundedNext-Server", "123", "pw",
+                                 prop={"plan": "2step", "stage": "phase1", "size": 25_000})
+                s1 = await db.add_signal("squeeze", 1, 2650, 2630, 2680)
+                res = await tr.open_signal(s1, 1, 20.0, 30.0, uids={1}, key="squeeze")
+                self.assertEqual(res[0].volume, 0.09)                       # $187.5 / $20 → 0.09
+                await db.close_signal(s1, "sl")
+                api.pos = []
+                api.balance = api.equity = 25_100.0                         # день в плюсе (тейк раньше)
+                s2 = await db.add_signal("amd", 1, 2650, 2630, 2680)
+                self.assertTrue((await tr.open_signal(s2, 1, 20.0, 30.0, uids={1}))[0].ok)
+                api.pos = []
+                api.balance = api.equity = 24_800.0                         # день в минусе — стоп дня
+                s3 = await db.add_signal("liq_m15", 1, 2650, 2630, 2680)
+                res = await tr.open_signal(s3, 1, 20.0, 30.0, uids={1})
+                self.assertEqual(res[0].error, "PROP_DAY_LOSS")
+                await db.close()
+        run(go())
+
     def test_stop_loss_before_check_blocks_next_open(self):
         async def go():
             with tempfile.TemporaryDirectory() as d:

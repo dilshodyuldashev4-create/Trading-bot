@@ -1220,6 +1220,8 @@ EXTRA_TEXTS: dict[str, dict[str, str]] = {
         "at_e_spread": "у брокера слишком широкий спред (скачок на новости или ночью), бот не стал входить по плохой цене",
         "rc_sl_fixed": "🛡 Сделка #{id}: у неё не было Stop Loss, бот поставил его: <b>{stop}</b>.",
         "rc_zombie": "🧹 Сделка #{id}: сигнал уже закрыт, а сделка оставалась открытой. Бот закрыл её.{profit}",
+        "rc_duplicate": ("♻️ По сигналу #{id} на счёте оказалась вторая, лишняя сделка (лот {lot}) — бот её закрыл{profit}. "
+                         "Основная сделка по сигналу остаётся."),
         "rc_reopened": ("🔁 Сделка #{id} сначала не открылась, бот открыл её повторно: лот <b>{lot}</b>, "
                         "цена {price}, SL {sl}, TP {tp}."),
         "prop_progress": "\n📈 Цель этапа: {bar} {done}% (прибыль {profit}% из {target}%, осталось {left})",
@@ -1242,6 +1244,8 @@ EXTRA_TEXTS: dict[str, dict[str, str]] = {
         "at_e_spread": "the broker spread is too wide (news or night spike), the bot did not enter at a bad price",
         "rc_sl_fixed": "🛡 Trade #{id} had no Stop Loss, the bot set it: <b>{stop}</b>.",
         "rc_zombie": "🧹 Trade #{id}: the signal was already closed but the trade stayed open. The bot closed it.{profit}",
+        "rc_duplicate": ("♻️ Signal #{id} had a second, extra trade on the account (lot {lot}) — the bot closed it{profit}. "
+                         "The main trade of the signal stays open."),
         "rc_reopened": ("🔁 Trade #{id} did not open at first, the bot opened it again: lot <b>{lot}</b>, "
                         "price {price}, SL {sl}, TP {tp}."),
         "prop_progress": "\n📈 Phase target: {bar} {done}% (profit {profit}% of {target}%, {left} to go)",
@@ -1264,6 +1268,8 @@ EXTRA_TEXTS: dict[str, dict[str, str]] = {
         "at_e_spread": "brokerda spred juda keng (yangilik yoki tungi sakrash), bot yomon narxda kirmadi",
         "rc_sl_fixed": "🛡 Bitim #{id} da Stop Loss yoʻq edi, bot uni qoʻydi: <b>{stop}</b>.",
         "rc_zombie": "🧹 Bitim #{id}: signal allaqachon yopilgan, bitim esa ochiq qolgan edi. Bot uni yopdi.{profit}",
+        "rc_duplicate": ("♻️ #{id} signal bo‘yicha hisobda ikkinchi, ortiqcha bitim bor edi (lot {lot}) — bot uni yopdi{profit}. "
+                         "Signalning asosiy bitimi ochiq qoladi."),
         "rc_reopened": ("🔁 Bitim #{id} avval ochilmadi, bot uni qayta ochdi: lot <b>{lot}</b>, "
                         "narx {price}, SL {sl}, TP {tp}."),
         "prop_progress": "\n📈 Bosqich maqsadi: {bar} {done}% (foyda {profit}%, maqsad {target}%, qoldi {left})",

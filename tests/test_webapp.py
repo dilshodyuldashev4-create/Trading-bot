@@ -103,7 +103,7 @@ class InitDataTests(unittest.TestCase):
         self.assertTrue(p["instant"].trailing and p["instant"].total_pct == 6)   # $9 400 → $9 900
         self.assertEqual(pr.DD_PCT, 2.0)
         self.assertEqual(pr.DD_MULT, 0.25)
-        self.assertEqual(pr.MAX_OPEN_PCT, 1.5)
+        self.assertEqual(pr.MAX_OPEN_PCT, 2.5)
         self.assertEqual(pr.DAILY_CAP_PCT, 3.0)
 
     def test_index_present(self):

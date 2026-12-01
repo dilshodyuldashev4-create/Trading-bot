@@ -46,7 +46,7 @@ from .lots import fmt_usd, lot_for, money, parse_capital
 from .market import Failover, make_provider
 from .news import NewsService
 from .results import WIN, move_pips, part_pips, signal_pips, tp1_move_pips
-from .health import AlertHandler, Watch, backup_db
+from .health import AlertHandler, Watch, backup_db, market_stalled, stall_reason
 
 log = logging.getLogger(__name__)
 
@@ -428,9 +428,12 @@ class App:
                                          prop_day_tz=config.prop_day_tz,
                                          prop_close=config.prop_close,
                                          prop_day_losses=config.prop_day_losses,
+                                         prop_day_neg_only=config.prop_day_neg_only,
+                                         prop_strategy_risk=dict(config.prop_strategy_risk),
                                          prop_dd_pct=config.prop_dd_pct, prop_dd_mult=config.prop_dd_mult,
                                          prop_tp_r=config.prop_tp_r if config.partial_r > 0 else 0.0,
                                          prop_partial=config.prop_partial,
+                                         prop_sl_mult=config.prop_sl_mult if config.partial_r > 0 else 1.0,
                                          max_spread_pct=config.autotrade_max_spread_pct,
                                          spread_wait=config.autotrade_spread_wait,
                                          prop_milestones=config.prop_milestones,
@@ -480,6 +483,15 @@ class App:
         except Exception as e:  # noqa: BLE001
             log.warning("send to %s failed: %s", uid, e)
         return False
+
+    async def send_photo_cached(self, file_ids: dict, uid: int, img: bytes, filename: str, **kw):
+        """Картинка рассылки: первому получателю загружаем файл, остальным шлём по file_id —
+        без повторной загрузки рассылка сотням подписчиков идёт в разы быстрее."""
+        fid = file_ids.get(id(img))
+        msg = await self.bot.send_photo(uid, fid or BufferedInputFile(img, filename=filename), **kw)
+        if not fid and getattr(msg, "photo", None):
+            file_ids[id(img)] = msg.photo[-1].file_id
+        return msg
 
     async def broadcast(self, uids: list[int], make) -> int:
         ok = 0
@@ -702,6 +714,7 @@ class App:
             return images[p["lot"]]
 
         ok = 0
+        file_ids: dict[int, str] = {}   # картинка → file_id в Telegram: загружаем один раз, дальше по ссылке
         for u in uids:
             lang, capital = norm(langs.get(u)), caps.get(u)
             img = await image_for(capital)
@@ -710,9 +723,8 @@ class App:
             box: dict = {}
 
             async def send_card(u=u, img=img, caption=caption, lang=lang, box=box):
-                box["m"] = await self.bot.send_photo(
-                    u, BufferedInputFile(img, filename=f"signal_{s.id}.png"), caption=caption,
-                    reply_markup=decision_kb(lang, s.id))
+                box["m"] = await self.send_photo_cached(
+                    file_ids, u, img, f"signal_{s.id}.png", caption=caption, reply_markup=decision_kb(lang, s.id))
             sent = await self._send(u, send_card)
             if sent:  # запоминаем, кто получил сигнал, с каким лотом (0 — капитал не указан) и его карточку
                 msg = box.get("m")
@@ -753,7 +765,10 @@ class App:
     async def broadcast_close(self, s: dict, status: str, price: float) -> None:
         """Итог сигнала — всем участникам бота (подписчикам и тем, у кого доступ закончился)."""
         # что не закрыл брокер по своим SL/TP — закрываем (проп-счета ведут свои SL/TP, кроме стопа и тейка сигнала)
-        self.spawn(self.autotrade_close(s["id"], skip_prop=status in ("be", "rev")))
+        # проп-счета ведут свои SL/TP у брокера: безубыток, разворот и (при стопе шире, PROP_SL_MULT) стоп сигнала
+        # их не закрывают
+        skip = status in ("be", "rev") or (status == "sl" and config.prop_sl_mult > 1)
+        self.spawn(self.autotrade_close(s["id"], skip_prop=skip))
         await self.prop_signal_closed(s, status, price)
         if s.get("prop_only"):   # сигнал только для проп-счетов: подписчикам о нём не писали
             return
@@ -1405,7 +1420,8 @@ class App:
                                                         strong=getattr(s, "strong", False),
                                                         prop_only=getattr(s, "prop_only", False),
                                                         size=getattr(s, "size", 1.0),
-                                                        skip_prop=getattr(s, "prop_skip", False))
+                                                        skip_prop=getattr(s, "prop_skip", False),
+                                                        key=getattr(s, "key", ""))
         except Exception:  # noqa: BLE001
             log.exception("autotrade open #%s", s.id)
             return
@@ -1417,7 +1433,7 @@ class App:
             if r.ok:
                 text = t(lang, "at_opened", id=s.id, side=side, symbol=html.escape(r.symbol), lot=f"{r.volume:.2f}",
                          price=f"{r.price:.2f}", sl=f"{r.sl:.2f}", tp=f"{r.tp:.2f}")
-            elif r.error in ("DUPLICATE", "EMPTY"):   # пустой счёт — без сообщений, пополнят — сделки пойдут
+            elif r.error in ("DUPLICATE", "EMPTY", "SENT"):   # пустой счёт — без сообщений, пополнят — сделки пойдут
                 continue
             else:
                 text = t(lang, "at_open_fail", id=s.id, error=trade_error_text(lang, r.error))
@@ -1426,7 +1442,7 @@ class App:
             await self._send(r.uid, lambda u=r.uid, x=text: self.bot.send_message(u, x))
         log.info("autotrade #%s: %s opened, %s failed", s.id, sum(r.ok for r in results),
                  sum(not r.ok for r in results))
-        failed = [r for r in results if not r.ok and r.error not in ("DUPLICATE", "EMPTY", "NO_MONEY", "SPREAD", "DAY_LOSS", "DAY_SIDE",
+        failed = [r for r in results if not r.ok and r.error not in ("DUPLICATE", "SENT", "EMPTY", "NO_MONEY", "SPREAD", "DAY_LOSS", "DAY_SIDE",
                                                                      "PROP_SIDE")]
         if failed:   # админу — на каких счетах сделка не открылась и почему
             lines = [f"• {html.escape(r.login or str(r.uid))} (id {r.uid}): {html.escape(r.error)}" for r in failed[:20]]
@@ -1757,15 +1773,17 @@ class App:
         if await self.ps_day_stopped():
             log.info("prop signal #%s skipped: prop day stopped after a stop loss", s.id)
             return 0
-        sl_dist = abs(s.entry - s.sl)
-        if sl_dist <= 0:
+        if abs(s.entry - s.sl) <= 0:
             return 0
-        tp = ps.prop_tp(s.entry, s.sl, s.tp, s.direction, config.partial_r, config.prop_tp_r)
+        psl, tp = ps.prop_levels(s.entry, s.sl, s.tp, s.direction, config.partial_r, config.prop_tp_r,
+                                 config.prop_sl_mult)
+        sl_dist = abs(s.entry - psl)
         sl_pips, tp_pips = sl_dist / PIP, abs(tp - s.entry) / PIP
         langs = await self.db.user_langs()
         side = "🟢 BUY" if s.direction == 1 else "🔴 SELL"
         reset = self.ps_reset()
         images: dict[float, bytes] = {}
+        file_ids: dict[int, str] = {}   # картинка → file_id в Telegram (загружаем один раз)
         sent = 0
         for sub in subs:
             uid = sub["user_id"]
@@ -1777,8 +1795,9 @@ class App:
                 await self._send(uid, lambda u=uid, x=t(lang, "ps_skipped_opposite", id=s.id, side=side,
                                                          open_id=against["signal_id"]): self.bot.send_message(u, x))
                 continue
-            plan = ps.plan_trade(sub, trades, sl_dist, risk_pct=config.prop_risk_pct,
-                                 strong_pct=config.prop_strong_risk_pct, strong=s.strong,
+            w = config.prop_strategy_risk.get(getattr(s, "key", ""), 1.0)   # вес риска стратегии
+            plan = ps.plan_trade(sub, trades, sl_dist, risk_pct=config.prop_risk_pct * w,
+                                 strong_pct=config.prop_strong_risk_pct * w, strong=s.strong,
                                  guard_pct=config.prop_guard_pct, cap=config.prop_risk_cap,
                                  max_trade=config.prop_max_trade_pct, dd_pct=config.prop_dd_pct,
                                  dd_mult=config.prop_dd_mult)
@@ -1792,13 +1811,13 @@ class App:
                 if s.render is not None:
                     try:
                         images[lot] = await asyncio.to_thread(
-                            s.render, tp=tp, tp1=None, lot=f"LOT {lot:.2f}", sl_note=f"−${fmt_usd(loss)}",
+                            s.render, sl=psl, tp=tp, tp1=None, lot=f"LOT {lot:.2f}", sl_note=f"−${fmt_usd(loss)}",
                             tp_note=f"+${fmt_usd(profit)}")
                     except Exception:  # noqa: BLE001
                         log.exception("prop chart")
             note = (t(lang, "ps_note_goal") if plan["reason"] == "goal" else
                     t(lang, "ps_note_low") if ps.state(sub, **self.ps_cfg())["low_risk"] else "")
-            caption = t(lang, "ps_signal", id=s.id, side=side, entry=f"{s.entry:.2f}", sl=f"{s.sl:.2f}",
+            caption = t(lang, "ps_signal", id=s.id, side=side, entry=f"{s.entry:.2f}", sl=f"{psl:.2f}",
                         tp=f"{tp:.2f}", sl_pips=f"{sl_pips:.0f}", tp_pips=f"{tp_pips:.0f}", lot=f"{lot:.2f}",
                         size=fmt_money(float(sub["size"])), risk_usd=f"${fmt_usd(loss)}",
                         risk_pct=f"{loss / float(sub['size']) * 100:.2f}".rstrip("0").rstrip("."),
@@ -1806,30 +1825,33 @@ class App:
             box: dict = {}
 
             async def send_card(u=uid, img=images[lot], caption=caption, lang=lang, box=box):
-                box["m"] = await self.bot.send_photo(
-                    u, BufferedInputFile(img, filename=f"prop_{s.id}.png"), caption=caption,
+                box["m"] = await self.send_photo_cached(
+                    file_ids, u, img, f"prop_{s.id}.png", caption=caption,
                     reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
                         _btn(t(lang, "btn_accept"), f"psig:acc:{s.id}"),
                         _btn(t(lang, "btn_decline"), f"psig:dec:{s.id}")]]))
             if await self._send(uid, send_card):
-                await self.db.add_prop_trade(s.id, uid, s.direction, s.entry, s.sl, tp, lot,
+                await self.db.add_prop_trade(s.id, uid, s.direction, s.entry, psl, tp, lot,
                                              getattr(box.get("m"), "message_id", None))
                 sent += 1
             await asyncio.sleep(0.04)
         log.info("prop signal #%s sent to %s users", s.id, sent)
         return sent
 
-    async def prop_check(self, price: float) -> None:
-        """Каждая проверка цены: проп-сделки, которые дошли до своего стопа или тейка, закрываем."""
+    async def prop_check(self, price: float, bars=None) -> None:
+        """Каждая проверка цены: проп-сделки, которые дошли до своего стопа или тейка, закрываем.
+        bars — свежие свечи: стоп и тейк ловим и по тени между опросами цены (как обычные сигналы и бэктест;
+        раньше тейк проп-сделки на тени терялся, а стоп ловился через стоп обычного сигнала)."""
         for tr in await self.db.open_prop_trades():
-            status = ps.hit(tr, price)
+            rng = SignalEngine._range_since(tr, bars) if bars is not None else None
+            status = ps.hit_range(tr, price, *(rng or (price, price)))
             if status:
                 await self.close_prop_trade(tr, status, price)
 
     async def prop_signal_closed(self, s: dict, status: str, price: float) -> None:
         """Обычный сигнал закрылся: по стопу — проп-сделка тоже по стопу (стоп общий); по тейку — тейк проп-сделки
         ближе, значит он уже был; перед новостью — по рынку. Безубыток и разворот проп-сделку не закрывают."""
-        mapped = {"sl": "sl", "tp": "tp", "news": "news"}.get(status)
+        mapped = {"sl": "sl" if config.prop_sl_mult <= 1 else None, "tp": "tp", "news": "news"}.get(status)
         if not mapped:
             return
         try:
@@ -1845,8 +1867,10 @@ class App:
         if not await self.db.close_prop_trade(sid, uid, status, None if tr.get("declined") else pnl):
             return
         if status == "sl" and not await self.ps_day_stopped():
-            await self.db.set_kv("ps_day_stop", pr.day_key(now(), config.prop_day_tz))
-            log.info("prop signals: day stopped after SL of #%s", sid)
+            # стоп дня; с PROP_DAY_NEG_ONLY — только если день проп-потока после этого стопа в минусе
+            if not config.prop_day_neg_only or await self.db.prop_day_r(pr.day_start(now(), config.prop_day_tz)) < 0:
+                await self.db.set_kv("ps_day_stop", pr.day_key(now(), config.prop_day_tz))
+                log.info("prop signals: day stopped after SL of #%s", sid)
         sub = await self.db.get_prop_sub(uid)
         if tr.get("declined") or not sub or not sub.get("enabled"):
             return
@@ -1857,7 +1881,7 @@ class App:
         st = ps.state(sub, **self.ps_cfg())
         markup = None
         extra = ""
-        if status == "sl":
+        if status == "sl" and await self.ps_day_stopped():
             extra += t(lang, "ps_day_stop", reset=self.ps_reset())
         if st["passed"] and st["days"] >= st["min_days"] and not (before["passed"] and before["days"] >= before["min_days"]):
             extra += t(lang, "ps_passed")
@@ -1977,6 +2001,11 @@ class App:
                     profit = t(lang, "at_closed_profit", pnl=f"{sign}{abs(e['profit']):,.2f}".replace(",", " "),
                                currency=html.escape(e.get("currency") or "USD"))
                 text = t(lang, "rc_zombie", id=e["sid"], profit=profit)
+            elif kind == "duplicate":
+                sign = "+" if e["profit"] >= 0 else "−"
+                profit = t(lang, "at_closed_profit", pnl=f"{sign}{abs(e['profit']):,.2f}".replace(",", " "),
+                           currency=html.escape(e.get("currency") or "USD"))
+                text = t(lang, "rc_duplicate", id=e["sid"], lot=f"{e['volume']:.2f}", profit=profit)
             elif kind == "reopened":
                 r = e["result"]
                 text = t(lang, "rc_reopened", id=e["sid"], lot=f"{r.volume:.2f}", price=f"{r.price:.2f}",
@@ -3249,11 +3278,12 @@ class App:
                             f"Ошибка: <code>{html.escape(self.alerts.net_error[:300])}</code>")
                 now = pd.Timestamp.now(tz="UTC")
                 idle = time.monotonic() - self.engine.last_ok
-                ev = stall.update(market_open(now) and idle > config.check_interval * 2)
+                stage, stage_for = self.engine.stage, time.monotonic() - self.engine.stage_since
+                ev = stall.update(market_open(now) and market_stalled(idle, config.check_interval, stage, stage_for))
                 if ev == "down":
                     await self.notify_admins(
                         f"⛔️ <b>Бот не может проверить рынок уже {idle / 60:.0f} мин</b>\nСигналы сейчас не приходят.\n"
-                        f"Последняя ошибка: <code>{html.escape(self.engine.last_error or '—')}</code>")
+                        f"<code>{html.escape(stall_reason(self.engine.last_error, stage, stage_for))}</code>")
                 elif ev == "up":
                     await self.notify_admins("✅ Проверка рынка снова работает, сигналы идут.")
                 on_backup = bool(getattr(self.provider, "on_backup", False))

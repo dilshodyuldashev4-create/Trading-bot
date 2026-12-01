@@ -48,6 +48,7 @@ class NewSignal:
     prop_only: bool = False       # только для проп-счетов (пробой при сильном разгоне рынка, ADX)
     size: float = 1.0             # множитель лота на обычных счетах и в сигнале (согласие стратегий)
     prop_skip: bool = False       # скоро NFP / CPI / ФРС: на проп-счета и в проп-сигналы не идёт
+    key: str = ""                 # стратегия (вес риска на проп-счетах, PROP_STRATEGY_RISK)
 
     @property
     def text(self) -> str:
@@ -176,7 +177,7 @@ class SignalEngine:
         self.news_pause_min = 0              # пауза новых сигналов вокруг новостей США (0 — выкл.)
         self.news_pause_impact: tuple[str, ...] = ("High",)
         # оценка фона новостей: (данные рынка) → {"bias", "strength", ...} или None; строка в сигнале
-        self.on_price: Optional[Callable[[float], Awaitable[None]]] = None  # каждая проверка цены
+        self.on_price: Optional[Callable[..., Awaitable[None]]] = None  # каждая проверка цены (и свечи, если пришли)
         self.news_bias: Optional[Callable[[str], Awaitable[dict | None]]] = None
         self.news_block = False  # True — не давать сигнал против сильного фона
         # за сколько минут до важной новости США закрывать открытые сделки (0 — не закрывать)
@@ -234,6 +235,12 @@ class SignalEngine:
         self.volume_cut, self.volume_boost = 1.0, 1.0
         self.last_ok = time.monotonic()   # когда проверка рынка последний раз прошла без ошибки
         self.last_error = ""
+        # что проверка рынка делает прямо сейчас (для админа, если проверка надолго не заканчивается)
+        self.stage, self.stage_since = "", time.monotonic()
+
+    def busy(self, stage: str) -> None:
+        """Отметить шаг проверки: если она зависнет, админ увидит, на чём именно."""
+        self.stage, self.stage_since = stage, time.monotonic()
 
     def sl_tp_pips(self, df: pd.DataFrame) -> tuple[float, float]:
         """Стоп и тейк в пипсах для нового сигнала: по ATR(14) последних закрытых свечей или фиксированные."""
@@ -322,10 +329,12 @@ class SignalEngine:
                 s["part_at"] = await self.db.set_partial(s["id"])
                 log.info("signal #%s: %.0f%% fixed at %.2f, stop to breakeven", s["id"], 100 * s["part"], s["tp1"])
                 if self.on_partial:
+                    self.busy(f"рассылка частичной фиксации #{s['id']}")
                     await self.on_partial(s, price)
                 continue
             if status:
                 await self.db.close_signal(s["id"], status)
+                self.busy(f"рассылка закрытия сделки #{s['id']}")
                 await self.on_close(s, status, price)
                 if status == "sl":
                     await self.check_day_stop()
@@ -333,6 +342,7 @@ class SignalEngine:
             key = f"late_warned:{s['id']}"
             if self.on_late and self.late_pips > 0 and moved >= self.late_pips and not await self.db.get_kv(key):
                 await self.db.set_kv(key, "1")
+                self.busy(f"рассылка «вход упущен» #{s['id']}")
                 await self.on_late(s, price, moved)
 
     def today(self, now: pd.Timestamp | None = None) -> str:
@@ -561,12 +571,15 @@ class SignalEngine:
         now = now or pd.Timestamp.now(tz="UTC")
         if not market_open(now):
             return None
+        self.busy("загрузка свечей из базы")
         await self._load_last_bar()
+        self.busy("запрос цены")
         price = await self.provider.price()
         self._set_price(price)
         await self.check_open(price)
         if self.on_price is not None:   # проп-сигналы: свои стоп и тейк у каждой проп-сделки
             try:
+                self.busy("проп-сделки (стопы и тейки)")
                 await self.on_price(price)
             except Exception:  # noqa: BLE001
                 log.exception("on_price")
@@ -585,7 +598,13 @@ class SignalEngine:
         if cache:
             # пришли свежие свечи: проверяем, не задела ли цена тейк или стоп тенью между опросами
             # (новые сигналы этой проверкой не затрагиваются — их свечи ещё не начались)
-            await self.check_open(price, cache[min(cache, key=lambda tf: TF_MINUTES[tf])])
+            bars = cache[min(cache, key=lambda tf: TF_MINUTES[tf])]
+            await self.check_open(price, bars)
+            if self.on_price is not None:   # и проп-сделки — по тени свечей, как обычные сигналы и бэктест
+                try:
+                    await self.on_price(price, bars)
+                except Exception:  # noqa: BLE001
+                    log.exception("on_price")
         return result
 
     async def reversal_check(self, d: int, open_keys: set, open_dirs: set) -> int:
@@ -607,6 +626,7 @@ class SignalEngine:
                 continue
             await self.db.close_signal(s["id"], "rev", price)
             log.info("signal #%s closed on reversal at %.2f (%+.0f pips)", s["id"], price, moved)
+            self.busy(f"рассылка закрытия сделки #{s['id']}")
             await self.on_close(s, "rev", price)
             open_keys.discard(s["strategy"])
             n += 1
@@ -616,6 +636,7 @@ class SignalEngine:
 
     async def _candles(self, tf: str, now: pd.Timestamp, cache: dict) -> pd.DataFrame:
         if tf not in cache:
+            self.busy(f"запрос свечей {tf}")
             cache[tf] = closed_bars(await self.provider.candles(tf, CANDLES), tf, now)
         return cache[tf]
 
@@ -729,10 +750,11 @@ class SignalEngine:
                                                           tp1, tp1_p, part, lang)
                                 + news_line(info, d, lang)
                                 + (news_event_line(ev, self.tz, lang) if news_mode else "")),
-                       lambda **kw: render_signal(df, d, entry, sl, kw.pop("tp", tp), title, tz=self.tz,
+                       lambda **kw: render_signal(df, d, entry, kw.pop("sl", sl), kw.pop("tp", tp), title, tz=self.tz,
                                                   **{"tp1": tp1, **kw}), sl_p, tp_p,
                        strong=side == d and strength == "strong", tp1=tp1, tp1_pips=tp1_p, part=part,
-                       prop_only=prop_only, size=size, prop_skip=prop_skip)
+                       prop_only=prop_only, size=size, prop_skip=prop_skip, key=st.key)
+        self.busy(f"рассылка сигнала #{sid}")
         await self.on_signal(ns)
         return ns
 
@@ -820,10 +842,12 @@ class SignalEngine:
             try:
                 await self.tick()
                 self.last_ok = time.monotonic()
+                self.last_error = ""   # старая ошибка уже не причина, если проверка потом прошла
             except asyncio.CancelledError:
                 raise
             except Exception as e:  # noqa: BLE001 — бот не должен падать из-за сети
                 self.last_error = f"{type(e).__name__}: {e}"[:300]
                 # не ERROR: о долгом сбое админу сообщает проверка «рынок не проверяется N минут»
                 log.warning("market check failed", exc_info=True)
+            self.busy("")
             await asyncio.sleep(interval)
