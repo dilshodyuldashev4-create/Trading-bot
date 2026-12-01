@@ -92,6 +92,9 @@ class Config:
     # потолок множителя лота (согласие × объём × вес стратегии): не больше SIZE_CAP % риска при базовом 1 %
     # (reports/trade_0112_research.md: ×1.5 — худший день −6.7 % вместо −9.1 %, прибыль +675 % вместо +884 %); 0 — без потолка
     size_cap: float = float(os.getenv("SIZE_CAP", "1.5"))
+    # повторный вход после выноса стопа (reports/reentry_research.md): стоп, а закрытие M15 в течение REENTRY_BARS
+    # свечей вернулось за уровень стопа — сигнал в ту же сторону. 0 — выключить
+    reentry_bars: int = int(os.getenv("REENTRY_BARS", "2"))
     volume_bars: int = int(os.getenv("VOLUME_BARS", "20"))
     volume_low: float = float(os.getenv("VOLUME_LOW", "1.0"))
     volume_high: float = float(os.getenv("VOLUME_HIGH", "1.5"))

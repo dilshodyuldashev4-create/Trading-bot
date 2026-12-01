@@ -243,6 +243,10 @@ class SignalEngine:
         self.news_signals = True       # False — только блокировать сигналы против новости, свой сигнал не давать
         self.breaking_block_min = 60
         self._breaking_check = 0.0
+        # повторный вход после выноса стопа (reports/reentry_research.md): сделку выбило стопом, а закрытие свечи M15
+        # в течение reentry_bars свечей после стопа вернулось за уровень стопа — сигнал «re» в ту же сторону
+        self.reentry_bars = 0
+        self.reentry_pending: list[dict] = []   # {d, stop, bar} — сторона, уровень стопа, начало свечи стопа
         self.breaking: tuple[int, pd.Timestamp, dict] | None = None   # (сторона, до какого времени, оценка)
         self.recent: dict[str, tuple[pd.Timestamp, int]] = {}   # стратегия → (свеча, направление) последнего сигнала
         # тиковый объём сигнальной свечи против среднего за volume_bars прошлых: < volume_low — лот × volume_cut,
@@ -356,6 +360,7 @@ class SignalEngine:
                 self.busy(f"рассылка закрытия сделки #{s['id']}")
                 await self.on_close(s, status, price)
                 if status == "sl":
+                    self._note_reentry(s)
                     await self.check_day_stop()
                 continue
             key = f"late_warned:{s['id']}"
@@ -719,7 +724,8 @@ class SignalEngine:
             log.info("signal skipped (%s): %s against breaking news: %s", st.key, "BUY" if d == 1 else "SELL",
                      against_news.get("reason"))
             return None
-        prop_skip = await self.prop_news(now) is not None
+        # повторный вход и новости на проп-счетах не проверены — туда не идут
+        prop_skip = await self.prop_news(now) is not None or st.key == "re"
         if prop_only and prop_skip:
             log.info("signal skipped (%s): prop only, strong US news soon", st.key)
             return None
@@ -796,6 +802,40 @@ class SignalEngine:
         self.busy(f"рассылка сигнала #{sid}")
         await self.on_signal(ns)
         return ns
+
+    def enable_reentry(self, bars: int) -> None:
+        """Включить повторный вход после выноса стопа (только в портфеле стратегий)."""
+        self.reentry_bars = bars
+        if bars > 0 and self.multi and all(st.key != "re" for st in self.strategies):
+            self.strategies.append(STRATEGIES["re"])
+
+    def _note_reentry(self, s: dict, when: pd.Timestamp | None = None) -> None:
+        if self.reentry_bars <= 0 or s.get("strategy") in ("re", "news"):
+            return   # повторный вход только после сделок стратегий (так проверено на истории)
+        when = when or pd.Timestamp.now(tz="UTC")
+        bar = when.tz_convert(None).floor("15min")
+        self.reentry_pending.append({"d": int(s["direction"]), "stop": float(s["sl"]), "bar": bar})
+        log.info("signal #%s stopped: re-entry %s if a M15 close returns beyond %.2f by %s", s.get("id"),
+                 "BUY" if s["direction"] == 1 else "SELL", s["sl"], bar + pd.Timedelta(minutes=15 * self.reentry_bars))
+
+    def reentry_direction(self, df: pd.DataFrame) -> int:
+        """Последняя закрытая свеча M15 вернулась за уровень недавнего стопа — сторона той сделки, иначе 0."""
+        if not self.reentry_pending or df.empty:
+            return 0
+        b = df.index[-1]
+        b = b.tz_convert(None) if b.tzinfo else b
+        close = float(df["close"].iloc[-1])
+        keep, d = [], 0
+        for p in self.reentry_pending:
+            last = p["bar"] + pd.Timedelta(minutes=15 * self.reentry_bars)
+            if b > last:
+                continue                                        # окно истекло
+            if not d and b >= p["bar"] and p["d"] * (close - p["stop"]) > 0:
+                d = p["d"]                                      # вынос стопа: цена вернулась
+                continue
+            keep.append(p)
+        self.reentry_pending = keep
+        return d
 
     def breaking_against(self, d: int, now: pd.Timestamp) -> dict | None:
         """Недавняя сильная срочная новость против стороны d — её оценка (сигнал против не даём), иначе None."""
@@ -894,6 +934,8 @@ class SignalEngine:
         С фильтром дневного тренда сигнал против тренда пропускается; у составной стратегии
         берётся первая её часть, давшая сигнал по тренду."""
         st = st or self.strategy
+        if st.key == "re":
+            return self.reentry_direction(df)
         raw = [int(p(df)[-1]) for p in (st.parts or (st.signals,))]
         if not any(raw):
             return 0

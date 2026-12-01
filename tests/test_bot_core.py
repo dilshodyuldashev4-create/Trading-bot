@@ -863,3 +863,30 @@ class BreakingFeedTests(unittest.TestCase):
         from unittest import mock
         with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test"}):
             run(go())
+
+
+class ReentryTests(unittest.TestCase):
+    def test_reentry_after_stop_hunt(self):
+        async def go():
+            with tempfile.TemporaryDirectory() as d:
+                db = DB(os.path.join(d, "t.db"))
+                await db.connect()
+                eng = SignalEngine(db, Replay(m5_frame()), "squeeze,donchian", 1000, 2000, "UTC", None, None)
+                eng.enable_reentry(2)
+                self.assertEqual([s.key for s in eng.strategies], ["squeeze", "donchian", "re"])
+                stop_t = pd.Timestamp("2026-12-01 00:07", tz="UTC")
+                eng._note_reentry({"id": 1, "strategy": "squeeze", "direction": -1, "sl": 3624.0}, stop_t)
+                eng._note_reentry({"id": 2, "strategy": "news", "direction": -1, "sl": 3624.0}, stop_t)
+                self.assertEqual(len(eng.reentry_pending), 1)        # после сделки по новости — нет
+
+                def bars(start, close):
+                    return pd.DataFrame({"open": [3620.0], "high": [3626.0], "low": [3610.0], "close": [close]},
+                                        index=[pd.Timestamp(start)])
+                self.assertEqual(eng.reentry_direction(bars("2026-12-01 00:00", 3625.0)), 0)   # закрылась выше стопа
+                self.assertEqual(eng.reentry_direction(bars("2026-12-01 00:15", 3612.0)), -1)  # вернулась — SELL
+                self.assertEqual(eng.reentry_pending, [])
+                eng._note_reentry({"id": 3, "strategy": "squeeze", "direction": -1, "sl": 3624.0}, stop_t)
+                self.assertEqual(eng.reentry_direction(bars("2026-12-01 00:45", 3612.0)), 0)   # окно 30 мин прошло
+                self.assertEqual(eng.reentry_pending, [])
+                await db.close()
+        run(go())
