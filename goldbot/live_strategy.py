@@ -90,6 +90,10 @@ STRATEGIES = {
         "klinger_h4", "Klinger Volume Oscillator H4 по дневному тренду", "15min", klinger_h4,
         "Бэктест XAUUSD 12.2023–08.2026, стоп 2 ATR, 50% на +1R, безубыток, тейк 3R: 289 сделок, в плюсе 55%, +33R",
         daily_trend=True),
+    # сигнал по срочной новости даёт движок (SignalEngine._breaking_tick), не свечи; в портфель стратегий не входит
+    "news": LiveStrategy(
+        "news", "Срочная новость", "15min", lambda df: np.zeros(len(df), dtype=np.int8),
+        "Сигнал по резкой новости (оценка Claude), на истории не проверяется"),
 }
 
 

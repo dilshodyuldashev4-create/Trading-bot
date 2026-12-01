@@ -81,9 +81,22 @@ BIAS_SCHEMA = {
 }
 
 
+BREAKING_PROMPT = """Ты аналитик рынка золота (XAUUSD). Ниже заголовки, которые вышли только что (последние минуты).
+Реши, есть ли среди них резкая неожиданная новость, которая прямо сейчас сильно двинет золото: удар, начало или
+эскалация войны, теракт, крупные санкции, неожиданное решение или заявление ФРС, резкие пошлины, кризис банка и т. п.
+strength: strong — только для такого шока, после которого золото обычно проходит 10–20 $ и больше за час;
+moderate — заметная, но ожидаемая или уже учтённая новость; weak — обычные новости, обзоры, мнения, прогнозы.
+bias: bullish — золото вверх (бегство в защитные активы, мягкая ФРС, слабый доллар), bearish — вниз, neutral — неясно.
+В reason по-русски одной фразой: какая новость и почему. Сейчас на рынке: {market}"""
+
+
 class NewsService:
-    def __init__(self, feeds: tuple[str, ...], model: str, cache_seconds: int = 1200):
+    def __init__(self, feeds: tuple[str, ...], model: str, cache_seconds: int = 1200,
+                 breaking_feeds: tuple[str, ...] = ()):
         self.feeds, self.model, self.cache_seconds = feeds, model, cache_seconds
+        self.breaking_feeds = breaking_feeds or feeds
+        self.bias_ttl = 3600                  # как часто обновлять оценку фона (секунд)
+        self._seen: set[str] | None = None   # заголовки, которые срочная проверка уже видела (None — ещё не было)
         self._cache: dict[str, tuple[float, str]] = {}
         self._lock = asyncio.Lock()
         self._bias: tuple[float, dict | None] | None = None   # (время, оценка фона) — кэш на час
@@ -107,15 +120,38 @@ class NewsService:
             })
         return out
 
-    async def headlines(self, hours: int = 24, limit: int = 35) -> list[dict]:
+    async def _fetch_all(self, feeds: tuple[str, ...]) -> list[dict]:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as s:
-            groups = await asyncio.gather(*(self._fetch_feed(s, u) for u in self.feeds))
-        everything = sorted((x for g in groups for x in g), key=lambda x: -x["ts"])
+            groups = await asyncio.gather(*(self._fetch_feed(s, u) for u in feeds))
+        return sorted((x for g in groups for x in g), key=lambda x: -x["ts"])
+
+    async def breaking(self, market: str = "", minutes: int = 30) -> dict | None:
+        """Срочные новости: заголовки за последние minutes минут, которых бот ещё не видел, — оценка Claude
+        (bias, strength, reason, headlines). None — новых заголовков нет, нет ключа или ошибка.
+        Первый вызов только запоминает текущие заголовки, чтобы не дать сигнал по старой новости после запуска."""
+        if not (os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN")):
+            return None
+        items = self._select(await self._fetch_all(self.breaking_feeds), minutes / 60, 20)
+        keys = {i["title"].lower() for i in items}
+        if self._seen is None:
+            self._seen = keys
+            return None
+        new = [i for i in items if i["title"].lower() not in self._seen]
+        self._seen = (self._seen | keys) if len(self._seen) < 5000 else keys
+        if not new:
+            return None
+        result = await self._ask_bias(new, market, BREAKING_PROMPT.format(market=market or "нет данных"))
+        if result is not None:
+            result["headlines"] = [i["title"] for i in new[:5]]
+        return result
+
+    async def headlines(self, hours: int = 24, limit: int = 35) -> list[dict]:
+        everything = await self._fetch_all(self.feeds)
         # в выходные свежих новостей мало — тогда берём последние 3 дня
         return self._select(everything, hours, limit) or self._select(everything, 72, limit)
 
     @staticmethod
-    def _select(items: list[dict], hours: int, limit: int) -> list[dict]:
+    def _select(items: list[dict], hours: float, limit: int) -> list[dict]:
         cutoff = time.time() - hours * 3600
         seen, out = set(), []
         for it in items:
@@ -171,8 +207,9 @@ class NewsService:
             log.warning("translate: %s", e)
             return titles
 
-    async def bias(self, market: str = "", ttl: int = 3600) -> dict | None:
-        """Оценка фона новостей для золота через Claude (кэш на час). None — нет ключа, баланса или новостей."""
+    async def bias(self, market: str = "", ttl: int | None = None) -> dict | None:
+        """Оценка фона новостей для золота через Claude (кэш bias_ttl секунд). None — нет ключа, баланса или новостей."""
+        ttl = ttl or self.bias_ttl
         if not (os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN")):
             return None
         async with self._bias_lock:
