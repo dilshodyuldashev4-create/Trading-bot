@@ -400,6 +400,7 @@ class App:
         self.engine.volume_bars = config.volume_bars
         self.engine.strategy_risk = dict(config.strategy_risk)
         self.engine.size_cap = config.size_cap
+        self.engine.enable_reentry(config.reentry_bars)
         self.engine.news_breaking = self.news.breaking
         self.engine.news_signal_every = config.news_breaking_sec
         self.engine.news_signals = config.news_signals
