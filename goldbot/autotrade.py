@@ -406,6 +406,8 @@ class AutoTrader:
     prop_tp_r: float = 0.0
     prop_partial: bool = False        # True — на проп-счетах так же, как на обычных
     prop_sl_mult: float = 1.0         # стоп на проп-счёте — во столько раз дальше стопа сигнала (риск в $ тот же)
+    prop_day_neg_only: bool = False   # стоп дня только если баланс за день в минусе
+    prop_strategy_risk: dict = field(default_factory=dict)   # множитель риска проп-сделки по стратегии
     # спред у брокера больше max_spread_pct % стопа — ждём до spread_wait секунд, потом сделку не открываем
     max_spread_pct: float = 0.0
     spread_wait: float = 60
@@ -589,7 +591,7 @@ class AutoTrader:
 
     async def open_signal(self, sid: int, direction: int, sl_dist: float, tp_dist: float,
                           uids: set[int] | None = None, strong: bool = False, prop_only: bool = False,
-                          size: float = 1.0, skip_prop: bool = False) -> list[OpenResult]:
+                          size: float = 1.0, skip_prop: bool = False, key: str = "") -> list[OpenResult]:
         """Открывает сделку по сигналу на всех включённых счетах (uids — только у этих подписчиков).
         strong — сильный сигнал: на проп-счетах риск prop_strong_risk_pct вместо prop_risk_pct.
         prop_only — только на проп-счетах; size — множитель риска на обычных счетах (согласие стратегий);
@@ -609,7 +611,7 @@ class AutoTrader:
             async with sem:
                 try:
                     sd, td = self._prop_dists(acc, sl_dist, tp_dist)
-                    return await self._open_retry(acc, sid, direction, sd, td, strong=strong, size=size)
+                    return await self._open_retry(acc, sid, direction, sd, td, strong=strong, size=size, key=key)
                 except Exception as e:  # noqa: BLE001
                     log.warning("autotrade open #%s for %s failed: %s", sid, acc["user_id"], e)
                     err = getattr(e, "code", "") or str(e)[:200]
@@ -628,14 +630,14 @@ class AutoTrader:
 
     async def _open_retry(self, acc: dict, sid: int, direction: int, sl_dist: float,
                           tp_dist: float, min_lot: bool = False, strong: bool = False,
-                          size: float = 1.0) -> OpenResult:
+                          size: float = 1.0, key: str = "") -> OpenResult:
         """Сбой связи с MetaApi или терминал не в сети — проверяем, что счёт развёрнут, и пробуем ещё.
         Перед каждой отправкой ордера ищем сделку «goldbot #N» у брокера: если она уже есть (ответ на прошлый
         ордер потерялся, бот перезапускали, сверка повторяет), второй ордер не отправляем."""
-        key = (sid, acc["id"])
-        if key in self._opening:   # по этому сигналу на этом счёте ордер уже отправляется
+        okey = (sid, acc["id"])
+        if okey in self._opening:   # по этому сигналу на этом счёте ордер уже отправляется
             raise MetaApiError("already opening", "DUPLICATE")
-        self._opening.add(key)   # до первого await: второй такой же вызов сразу получит DUPLICATE
+        self._opening.add(okey)   # до первого await: второй такой же вызов сразу получит DUPLICATE
         try:
             if await self.db.get_auto_trade(sid, acc["id"]):   # бот уже открывал сделку по этому сигналу
                 raise MetaApiError("already opened", "DUPLICATE")
@@ -645,7 +647,7 @@ class AutoTrader:
                     found = await self._find_sent(acc, sid, self.lost_waits if lost else (), history=lost)
                     if found:
                         return found
-                    return await self._open_one(acc, sid, direction, sl_dist, tp_dist, min_lot, strong, size)
+                    return await self._open_one(acc, sid, direction, sl_dist, tp_dist, min_lot, strong, size, key)
                 except MetaApiError as e:
                     if e.code == "SENT":   # ордер у брокера есть (в истории), а позиции нет — уже закрылась
                         raise
@@ -657,7 +659,7 @@ class AutoTrader:
                     await asyncio.sleep(self.retry_delays[attempt])
             raise AssertionError("unreachable")
         finally:
-            self._opening.discard(key)
+            self._opening.discard(okey)
 
     async def test_trade(self, uid: int, hold: float = 5) -> tuple[OpenResult, CloseResult | None]:
         """Проверка для админа: та же заявка, что по сигналу, но минимальным лотом; через hold секунд закрываем."""
@@ -738,7 +740,7 @@ class AutoTrader:
                 log.warning("deploy %s: %s", acc_id, e)
 
     async def _open_one(self, acc: dict, sid: int, direction: int, sl_dist: float, tp_dist: float,
-                        min_lot: bool = False, strong: bool = False, size: float = 1.0) -> OpenResult:
+                        min_lot: bool = False, strong: bool = False, size: float = 1.0, key: str = "") -> OpenResult:
         if await self.db.get_auto_trade(sid, acc["id"]):
             raise MetaApiError("already opened", "DUPLICATE")
         mid, region, symbol = acc["meta_id"], acc["region"], acc["symbol"]
@@ -751,7 +753,7 @@ class AutoTrader:
         except Exception:  # noqa: BLE001
             spec = {}
         if acc.get("prop_plan") and not min_lot:
-            vol = await self._prop_volume(acc, info, spec, sl_dist, strong, direction)
+            vol = await self._prop_volume(acc, info, spec, sl_dist, strong, direction, key)
         else:
             risk = self.risk_pct * (1.0 if min_lot else size)
             if not min_lot:
@@ -884,7 +886,8 @@ class AutoTrader:
             sd, td = self._prop_dists(acc, dist, abs(tr["tp"] - tr["entry"]))
             size = float(tr.get("size") or 1.0)
             try:
-                res = await self._open_retry(acc, sid, tr["direction"], sd, td, size=size)
+                res = await self._open_retry(acc, sid, tr["direction"], sd, td, size=size,
+                                             key=tr.get("strategy") or "")
                 events.append({**tag, "kind": "reopened", "sid": sid, "result": res})
             except Exception as e:  # noqa: BLE001
                 err = getattr(e, "code", "") or str(e)[:200]
@@ -921,7 +924,7 @@ class AutoTrader:
 
     # ── проп-счета ──────────────────────────────────────────────────────────
     async def _prop_volume(self, acc: dict, info: dict, spec: dict, sl_dist: float, strong: bool = False,
-                           direction: int = 0) -> float:
+                           direction: int = 0, key: str = "") -> float:
         """Лот на проп-счёте: не больше prop_risk_pct % (≤ 1 %) и так, чтобы стоп этой сделки вместе со
         стопами уже открытых не довёл счёт до дневного или общего лимита FundedNext."""
         balance = float(info.get("balance") or 0)
@@ -939,10 +942,10 @@ class AutoTrader:
             # сделка бота в другую сторону ещё открыта (у обычного сигнала мог быть безубыток, на проп-счёте его нет):
             # встречную не открываем — в симуляции челленджей встречных сделок нет
             raise MetaApiError("prop: opposite bot trade is open", "PROP_SIDE")
-        if await self._day_stopped(acc):
+        if await self._day_stopped(acc, balance):
             await self.db.update_prop_state(acc["id"], prop_halt="loss")
             raise MetaApiError("prop day stop after a stop loss", "PROP_DAY_LOSS")
-        risk = self.prop_strong_risk_pct if strong else self.prop_risk_pct
+        risk = (self.prop_strong_risk_pct if strong else self.prop_risk_pct) * self.prop_strategy_risk.get(key, 1.0)
         risk = pr.scaled_risk(risk, balance, float(acc["prop_size"]), self.prop_dd_pct, self.prop_dd_mult)
         budget, reason = pr.risk_budget(acc, equity, positions, risk, self.prop_guard_pct, contract,
                                         min(self.prop_risk_cap, pr.DAILY_CAP_PCT), self.prop_max_trade)
@@ -962,12 +965,15 @@ class AutoTrader:
         await self.db.update_prop_state(acc["id"], **upd)
         return {**acc, **upd, "_new_day": acc.get("prop_halt") in ("daily", "loss")}
 
-    async def _day_stopped(self, acc: dict) -> bool:
+    async def _day_stopped(self, acc: dict, balance: float | None = None) -> bool:
         """Сегодня (по времени FundedNext) уже было prop_day_losses убыточных сделок бота на проп-счёте:
         по сигналам, закрытым по Stop Loss, и по проп-сделкам, которые брокер закрыл в минус сам (после безубытка
         или разворота сигнала проп-сделка идёт к своему исходному SL — статус сигнала этого не покажет)."""
         if self.prop_day_losses <= 0:
             return False
+        if (self.prop_day_neg_only and balance is not None
+                and balance >= float(acc.get("prop_day_balance") or balance) - 1e-6):
+            return False   # PROP_DAY_NEG_ONLY: за день баланс не в минусе (тейк перекрыл стоп) — торгуем дальше
         since = pr.day_start(_now(), self.prop_day_tz)
         sids = set(await self.db.stop_loss_signals_since(acc["id"], since))
         try:
@@ -1106,7 +1112,7 @@ class AutoTrader:
                      "platform": acc.get("platform") or "mt5", "paid_until": acc.get("paid_until")}))
                 events.append({**tag, "kind": "passed", "acc": report, "next": nxt})
                 return events
-            elif await self._day_stopped(acc):
+            elif await self._day_stopped(acc, balance):
                 # стоп по сделке бота: до полуночи FundedNext новых сделок нет, открытые идут до своих SL/TP
                 upd["prop_halt"] = "loss"
                 events.append({**tag, "kind": "loss_stop"})

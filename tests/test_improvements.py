@@ -264,7 +264,7 @@ class CardAndPropTextTests(unittest.TestCase):
         text = app.prop_status({**a, "prop_day_balance": 10_000, "prop_peak": 10_400, "equity": 10_400,
                                 "balance": 10_400}, "ru")
         self.assertIn("▰▰▰▰▰▱▱▱▱▱ 50%", text)
-        self.assertIn("около 29 дней", text)
+        self.assertIn("около 24 дней", text)
 
 
 if __name__ == "__main__":

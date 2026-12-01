@@ -202,8 +202,8 @@ def phase_passed(acc: dict, balance: float) -> bool:
 
 
 # Сколько календарных дней обычно занимает этап (медиана симуляции на истории с защитами бота,
-# reports/prop_winrate_research.md, риск 0.5 %, стоп и тейк по 4 ATR). Для прогноза в профиле проп-счёта; не обещание.
-TYPICAL_DAYS = {("2step", "phase1"): 29, ("2step", "phase2"): 19, ("1step", "phase1"): 37,
+# reports/prop_speed2_research.md, риск 0.5 % с весом стратегии, стоп и тейк по 4 ATR). Для прогноза в профиле проп-счёта; не обещание.
+TYPICAL_DAYS = {("2step", "phase1"): 24, ("2step", "phase2"): 14, ("1step", "phase1"): 31,
                 ("lite", "phase1"): 28}
 
 

@@ -211,6 +211,42 @@ class FlowTests(unittest.TestCase):
                 await db.close()
         asyncio.run(go())
 
+    def test_day_stop_only_when_day_negative_and_strategy_weight(self):
+        """Тейк, потом стоп в тот же день: день в плюсе — проп-сигналы идут дальше. Вес риска стратегии меняет лот."""
+        async def go():
+            with tempfile.TemporaryDirectory() as d:
+                db = DB(os.path.join(d, "t.db"))
+                await db.connect()
+                await db.add_user(1, "u", "U")
+                await db.set_lang(1, "ru")
+                await db.save_prop_sub(1, "2step", "phase1", 100_000)
+                await db.update_prop_sub(1, only_prop=1)
+                app = make_app(db)
+                st = STRATEGIES["combo"]
+
+                async def signal(d, entry, sl, tp, key=""):
+                    sid = await db.add_signal("combo", d, entry, sl, tp)
+                    s = NewSignal(sid, d, entry, sl, tp, b"PNG",
+                                  per_lang(lambda lang: format_signal(st, d, entry, sl, tp, 100, 300, "now", lang)),
+                                  key=key)
+                    app.bot.sent.clear()
+                    await app.broadcast_signal(s)
+                    return sid
+
+                a = await signal(1, 2900, 2890, 2930, key="squeeze")      # вес ×1.5: $750 / $20 → 0.37
+                b = await signal(1, 2900, 2890, 2930, key="donchian")     # вес ×0.6: $300 / $20 → 0.15
+                lots = {x["signal_id"]: x["lot"] for x in await db.open_prop_trades(1)}
+                self.assertEqual((lots[a], lots[b]), (0.37, 0.15))
+                await app.close_prop_trade((await db.get_prop_trade(a, 1)), "tp", 2920)   # +1R
+                await app.close_prop_trade((await db.get_prop_trade(b, 1)), "sl", 2880)   # −1R: день 0 — не в минусе
+                self.assertFalse(await app.ps_day_stopped())
+                c = await signal(-1, 2900, 2910, 2870)
+                self.assertTrue(any("ПРОП-СИГНАЛ" in x[1] for x in app.bot.sent if x[0] == 1))
+                await app.close_prop_trade((await db.get_prop_trade(c, 1)), "sl", 2920)   # день −1R — стоп дня
+                self.assertTrue(await app.ps_day_stopped())
+                await db.close()
+        asyncio.run(go())
+
     def test_target_reached_offers_next_stage(self):
         async def go():
             with tempfile.TemporaryDirectory() as d:

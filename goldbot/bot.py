@@ -428,6 +428,8 @@ class App:
                                          prop_day_tz=config.prop_day_tz,
                                          prop_close=config.prop_close,
                                          prop_day_losses=config.prop_day_losses,
+                                         prop_day_neg_only=config.prop_day_neg_only,
+                                         prop_strategy_risk=dict(config.prop_strategy_risk),
                                          prop_dd_pct=config.prop_dd_pct, prop_dd_mult=config.prop_dd_mult,
                                          prop_tp_r=config.prop_tp_r if config.partial_r > 0 else 0.0,
                                          prop_partial=config.prop_partial,
@@ -1418,7 +1420,8 @@ class App:
                                                         strong=getattr(s, "strong", False),
                                                         prop_only=getattr(s, "prop_only", False),
                                                         size=getattr(s, "size", 1.0),
-                                                        skip_prop=getattr(s, "prop_skip", False))
+                                                        skip_prop=getattr(s, "prop_skip", False),
+                                                        key=getattr(s, "key", ""))
         except Exception:  # noqa: BLE001
             log.exception("autotrade open #%s", s.id)
             return
@@ -1792,8 +1795,9 @@ class App:
                 await self._send(uid, lambda u=uid, x=t(lang, "ps_skipped_opposite", id=s.id, side=side,
                                                          open_id=against["signal_id"]): self.bot.send_message(u, x))
                 continue
-            plan = ps.plan_trade(sub, trades, sl_dist, risk_pct=config.prop_risk_pct,
-                                 strong_pct=config.prop_strong_risk_pct, strong=s.strong,
+            w = config.prop_strategy_risk.get(getattr(s, "key", ""), 1.0)   # вес риска стратегии
+            plan = ps.plan_trade(sub, trades, sl_dist, risk_pct=config.prop_risk_pct * w,
+                                 strong_pct=config.prop_strong_risk_pct * w, strong=s.strong,
                                  guard_pct=config.prop_guard_pct, cap=config.prop_risk_cap,
                                  max_trade=config.prop_max_trade_pct, dd_pct=config.prop_dd_pct,
                                  dd_mult=config.prop_dd_mult)
@@ -1863,8 +1867,10 @@ class App:
         if not await self.db.close_prop_trade(sid, uid, status, None if tr.get("declined") else pnl):
             return
         if status == "sl" and not await self.ps_day_stopped():
-            await self.db.set_kv("ps_day_stop", pr.day_key(now(), config.prop_day_tz))
-            log.info("prop signals: day stopped after SL of #%s", sid)
+            # стоп дня; с PROP_DAY_NEG_ONLY — только если день проп-потока после этого стопа в минусе
+            if not config.prop_day_neg_only or await self.db.prop_day_r(pr.day_start(now(), config.prop_day_tz)) < 0:
+                await self.db.set_kv("ps_day_stop", pr.day_key(now(), config.prop_day_tz))
+                log.info("prop signals: day stopped after SL of #%s", sid)
         sub = await self.db.get_prop_sub(uid)
         if tr.get("declined") or not sub or not sub.get("enabled"):
             return
@@ -1875,7 +1881,7 @@ class App:
         st = ps.state(sub, **self.ps_cfg())
         markup = None
         extra = ""
-        if status == "sl":
+        if status == "sl" and await self.ps_day_stopped():
             extra += t(lang, "ps_day_stop", reset=self.ps_reset())
         if st["passed"] and st["days"] >= st["min_days"] and not (before["passed"] and before["days"] >= before["min_days"]):
             extra += t(lang, "ps_passed")
