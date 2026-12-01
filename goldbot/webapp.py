@@ -144,6 +144,29 @@ def prop_sub_payload(sub: dict, lang: str, cfg: dict, stage_name, day_stopped: b
     }
 
 
+def prop_hist_payload(rows: list[dict]) -> dict:
+    """История закрытых проп-сделок: итог (TP/SL/по рынку), уровни, $ и R. R — результат в рисках сделки
+    (|вход − стоп|), пипсы считаются из $ и лота, поэтому верны и для закрытия по рынку."""
+    from .lots import money  # noqa: PLC0415
+    out, tot_usd, tot_r, wins = [], 0.0, 0.0, 0
+    for x in rows:
+        pnl = x.get("pnl")
+        unit = money(x["lot"], 1) if x.get("lot") else 0   # $ за пипс этим лотом
+        risk = abs(x["entry"] - x["sl"]) / PIP
+        pips = pnl / unit if pnl is not None and unit else None
+        r = pips / risk if pips is not None and risk else None
+        if pnl is not None:
+            tot_usd += pnl
+            wins += pnl > 0
+        if r is not None:
+            tot_r += r
+        out.append({"id": x["signal_id"], "dir": x["direction"], "entry": x["entry"], "sl": x["sl"], "tp": x["tp"],
+                    "lot": x["lot"], "status": x["status"], "pnl": pnl,
+                    "pips": round(pips, 1) if pips is not None else None, "r": round(r, 2) if r is not None else None,
+                    "ts": x["created_at"], "closed": x.get("closed_at")})
+    return {"trades": out, "n": len(out), "wins": wins, "usd": round(tot_usd, 2), "r": round(tot_r, 2)}
+
+
 def account_payload(acc: dict, cap: float, is_admin: bool, stage_name, lang: str) -> dict:
     out = {"id": acc["id"], "login": acc["login"], "server": acc["server"], "broker": acc.get("broker") or "",
            "platform": acc.get("platform") or "", "demo": bool(acc.get("demo")), "enabled": bool(acc.get("enabled")),
@@ -245,7 +268,8 @@ class WebApp:
                      "credits": (await db.credits(uid) + await db.usdt_conns(uid)) if a.autotrader else 0},
             "market": await self.market_for(uid),
             "stats": stats_payload(rows, lang),
-            "prop": prop, "plans": plans_payload(lang, a.stage_name), "sizes": list(ps.SIZE_PRESETS),
+            "prop": prop, "prop_hist": prop_hist_payload(await db.closed_prop_trades(uid)) if prop else None,
+            "plans": plans_payload(lang, a.stage_name), "sizes": list(ps.SIZE_PRESETS),
             "size_min": ps.MIN_SIZE, "size_max": ps.MAX_SIZE,
             "accounts": accounts, "myfxbook": config.myfxbook_url or None,
             "fundednext": config.fundednext_url or None, "pip": PIP,
