@@ -567,6 +567,14 @@ class AutoTrader:
         await self.db.delete_account(aid)
         return True
 
+    def account_risk(self, acc: dict) -> float:
+        """Риск на сделку обычного счёта, %: выбранный подписчиком (кнопка «Риск») или общий risk_pct."""
+        try:
+            pct = float(acc.get("risk_pct") or 0)
+        except (TypeError, ValueError):
+            pct = 0.0
+        return pct if pct > 0 else self.risk_pct
+
     async def statuses(self, uid: int) -> list[dict]:
         """Все счета подписчика с балансом и средствами."""
         return [await self.status(a["id"]) for a in await self.db.user_accounts(uid)]
@@ -755,7 +763,7 @@ class AutoTrader:
         if acc.get("prop_plan") and not min_lot:
             vol = await self._prop_volume(acc, info, spec, sl_dist, strong, direction, key)
         else:
-            risk = self.risk_pct * (1.0 if min_lot else size)
+            risk = self.account_risk(acc) * (1.0 if min_lot else size)
             if not min_lot:
                 risk *= await self._day_guard(acc, info, direction)
             vol = calc_volume(float(info.get("equity") or info.get("balance") or 0),

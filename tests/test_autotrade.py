@@ -773,7 +773,7 @@ class TelegramDialogTests(unittest.TestCase):
                     await msg("🤖 Автоторговля")                     # кнопка меню: статус и управление
                     self.assertIn("98765432", texts(session)[-1])
                     aid = acc["id"]
-                    self.assertEqual(kb_data(session), [f"at:pause:{aid}", f"at:pay:{aid}", f"at:disc:{aid}",
+                    self.assertEqual(kb_data(session), [f"at:pause:{aid}", f"at:pay:{aid}", f"at:risk:{aid}", f"at:disc:{aid}",
                                                         "at:yes", "at:prop"])
                     self.assertIn("Оплачено до", texts(session)[-1])
                     self.assertIn("Подключить ещё один счёт", str(session.log[-1].reply_markup))

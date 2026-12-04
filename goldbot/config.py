@@ -210,6 +210,10 @@ class Config:
     autotrade_real_only: bool = autotrade_accounts == "real"
     autotrade_risk_pct: float = float(os.getenv("AUTOTRADE_RISK_PCT", os.getenv("LOT_RISK_PCT", "1")))
     autotrade_max_lot: float = float(os.getenv("AUTOTRADE_MAX_LOT", "1"))
+    # риск на сделку, который подписчик может выбрать для своего счёта (кнопка «Риск» в меню автоторговли):
+    # спокойный, обычный, смелый. Пусто — выбора нет, у всех AUTOTRADE_RISK_PCT
+    autotrade_risk_choices: tuple[float, ...] = tuple(
+        float(x) for x in os.getenv("AUTOTRADE_RISK_CHOICES", "0.5,1,2").replace(" ", "").split(",") if x)
     autotrade_symbol: str = os.getenv("AUTOTRADE_SYMBOL", "")       # пусто — бот сам находит XAUUSD/GOLD у брокера
     # автоторговля платная: AUTOTRADE_MONTH_USD долларов за 30 дней (админам бесплатно), оплата Telegram Stars по
     # курсу STARS_PER_USD (1000 ⭐ подписчик покупает ≈ за $20 → 50 ⭐ за $1; $500 ≈ 25 000 ⭐). Один счёт Telegram —

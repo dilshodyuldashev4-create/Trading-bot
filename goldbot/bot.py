@@ -1548,7 +1548,7 @@ class App:
             if acc.get("prop_plan") in pr.PLANS:
                 block += self.prop_status(acc, lang)
             else:
-                block += t(lang, "at_acc_risk", risk=f"{config.autotrade_risk_pct:g}",
+                block += t(lang, "at_acc_risk", risk=f"{self.autotrader.account_risk(acc):g}",
                            max_lot=f"{config.autotrade_max_lot:g}")
             blocks.append(block + self.paid_line(uid, acc, lang))
             login, aid = acc["login"], acc["id"]
@@ -1556,12 +1556,38 @@ class App:
                    else _btn(t(lang, "btn_resume_acc", login=login), f"at:resume:{aid}")]
             if not self.at_free(uid):
                 row.append(_btn(t(lang, "btn_extend_acc", login=login), f"at:pay:{aid}"))
-            rows += [row, [_btn(t(lang, "btn_disc_acc", login=login), f"at:disc:{aid}")]]
+            rows.append(row)
+            if acc.get("prop_plan") not in pr.PLANS and config.autotrade_risk_choices:
+                rows.append([_btn(t(lang, "btn_risk_acc", login=login,
+                                    risk=f"{self.autotrader.account_risk(acc):g}"), f"at:risk:{aid}")])
+            rows.append([_btn(t(lang, "btn_disc_acc", login=login), f"at:disc:{aid}")])
         text = t(lang, "at_header", n=len(accs)) + "\n\n" + "\n\n".join(blocks)
         if not self.at_free(uid):
             text += "\n\n" + self.price_line(lang) + t(lang, "at_pay_each")
         more = [[_btn(t(lang, "btn_connect_more"), "at:yes")], [_btn(t(lang, "btn_prop"), "at:prop")]]
         await self.bot.send_message(chat_id, text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows + more))
+
+    def risk_name(self, lang: str, pct: float) -> str:
+        """Подпись уровня риска: первый из AUTOTRADE_RISK_CHOICES — спокойный, последний — смелый."""
+        ch = sorted(config.autotrade_risk_choices)
+        if len(ch) >= 2 and pct <= ch[0]:
+            return t(lang, "risk_low")
+        if len(ch) >= 2 and pct >= ch[-1]:
+            return t(lang, "risk_high")
+        return t(lang, "risk_mid")
+
+    async def risk_menu(self, chat_id: int, lang: str, acc: dict) -> None:
+        """Выбор риска на сделку для обычного счёта: кнопки AUTOTRADE_RISK_CHOICES."""
+        cur = self.autotrader.account_risk(acc)
+        cap = 10000
+        examples = "\n".join(t(lang, "at_risk_line", name=self.risk_name(lang, p), risk=f"{p:g}",
+                                usd=f"{cap * p / 100:,.0f}".replace(",", " "))
+                             for p in sorted(config.autotrade_risk_choices))
+        text = t(lang, "at_risk_ask", login=html.escape(acc["login"]), risk=f"{cur:g}", examples=examples)
+        kb = [[_btn(("✅ " if abs(p - cur) < 1e-9 else "") + f"{self.risk_name(lang, p)} {p:g}%",
+                    f"at:setrisk:{acc['id']}:{p:g}")] for p in sorted(config.autotrade_risk_choices)]
+        kb.append([_btn(t(lang, "btn_back"), "at:menu")])
+        await self.bot.send_message(chat_id, text, reply_markup=InlineKeyboardMarkup(inline_keyboard=kb))
 
     def paid_line(self, uid: int, acc: dict, lang: str) -> str:
         """Строка «Оплачено до …» для счёта в меню автоторговли."""
@@ -3009,6 +3035,23 @@ class App:
                     await c.message.answer(t(lang, "at_busy"))
                     return
                 await self.show_risks(chat, lang, uid)
+            elif action == "risk":   # выбрать риск на сделку для счёта
+                acc = await self.db.get_account(int(arg)) if arg.isdigit() else None
+                if acc and acc["user_id"] == uid and acc.get("prop_plan") not in pr.PLANS:
+                    await self.risk_menu(chat, lang, acc)
+            elif action == "setrisk" and len(parts) > 3:
+                acc = await self.db.get_account(int(arg)) if arg.isdigit() else None
+                try:
+                    pct = float(parts[3])
+                except ValueError:
+                    pct = 0.0
+                ok = any(abs(pct - p) < 1e-9 for p in config.autotrade_risk_choices)
+                if acc and acc["user_id"] == uid and acc.get("prop_plan") not in pr.PLANS and ok:
+                    await self.db.set_account_risk(acc["id"], pct)
+                    note = t(lang, "at_risk_high_note") if pct > config.autotrade_risk_pct else ""
+                    await c.message.answer(t(lang, "at_risk_set", login=html.escape(acc["login"]), risk=f"{pct:g}",
+                                             name=self.risk_name(lang, pct)) + note)
+                    await self.autotrade_menu(chat, uid, lang)
             elif action == "pay":   # продлить конкретный счёт
                 acc = await self.db.get_account(int(arg)) if arg.isdigit() else None
                 if acc and acc["user_id"] == uid:

@@ -215,6 +215,9 @@ class DB:
         cur = await self.conn.execute("PRAGMA table_info(trade_accounts)")
         if "read_only" not in [r[1] for r in await cur.fetchall()]:  # вход по инвесторскому паролю: только цены
             await self.conn.execute("ALTER TABLE trade_accounts ADD COLUMN read_only INTEGER NOT NULL DEFAULT 0")
+        cur = await self.conn.execute("PRAGMA table_info(trade_accounts)")
+        if "risk_pct" not in [r[1] for r in await cur.fetchall()]:  # риск на сделку, выбранный подписчиком
+            await self.conn.execute("ALTER TABLE trade_accounts ADD COLUMN risk_pct REAL")
         await self.conn.commit()
 
     async def _migrate_many_accounts(self) -> None:
@@ -540,6 +543,11 @@ class DB:
 
     async def delete_account(self, aid: int) -> None:
         await self.conn.execute("DELETE FROM trade_accounts WHERE id=?", (aid,))
+        await self.conn.commit()
+
+    async def set_account_risk(self, aid: int, risk_pct: float | None) -> None:
+        """Риск на сделку для обычного счёта, % средств (None — как у всех, AUTOTRADE_RISK_PCT)."""
+        await self.conn.execute("UPDATE trade_accounts SET risk_pct=? WHERE id=?", (risk_pct, aid))
         await self.conn.commit()
 
     async def set_trade_enabled(self, aid: int, enabled: bool) -> None:
