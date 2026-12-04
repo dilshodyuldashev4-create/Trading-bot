@@ -46,5 +46,29 @@ class SignalTextTests(unittest.TestCase):
             self.assertIn("02:00", last)
 
 
+class StatsPeriodTests(unittest.TestCase):
+    def rows(self):
+        from datetime import datetime, timedelta, timezone
+        at = datetime(2026, 12, 4, 12, tzinfo=timezone.utc)
+        mk = lambda i, days, st: {"id": i, "created_at": (at - timedelta(days=days)).isoformat(),  # noqa: E731
+                                   "status": st, "direction": 1, "entry": 2650.0, "sl": 2645.0, "tp": 2660.0,
+                                   "tp1": None, "part": 0, "part_at": None, "exit_price": None, "size": 1.0}
+        return at, [mk(3, 2, "tp"), mk(2, 20, "sl"), mk(1, 100, "tp")]
+
+    def test_rows_filtered_by_period(self):
+        at, rows = self.rows()
+        self.assertEqual([r["id"] for r in botmod.stats_period_rows(rows, "week", at)], [3])
+        self.assertEqual([r["id"] for r in botmod.stats_period_rows(rows, "month", at)], [3, 2])
+        self.assertEqual(len(botmod.stats_period_rows(rows, "all", at)), 3)
+
+    def test_three_buttons_and_title(self):
+        for lang in TEXTS:
+            kb = botmod.stats_period_kb(lang).inline_keyboard
+            self.assertEqual([b.callback_data for b in kb[0]], ["stp:week", "stp:month", "stp:all"])
+            txt = botmod.stats_text(lang, self.rows()[1][:1], "UTC", "week")
+            self.assertIn(t(lang, "stats_title_week"), txt)
+            self.assertIn(t(lang, "stats_title_month"), botmod.stats_text(lang, [], "UTC", "month"))
+
+
 if __name__ == "__main__":
     unittest.main()
