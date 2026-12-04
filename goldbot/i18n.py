@@ -1842,3 +1842,52 @@ USDT_TEXTS: dict[str, dict[str, str]] = {
 }
 for _lang, _texts in USDT_TEXTS.items():
     TEXTS[_lang].update(_texts)
+
+
+# ── выбор риска на сделку для своего счёта автоторговли ─────────────────────
+RISK_TEXTS: dict[str, dict[str, str]] = {
+    "ru": {
+        "btn_risk_acc": "⚖️ Риск {risk}% · {login}",
+        "btn_back": "⬅️ Назад",
+        "risk_low": "🛡 Спокойный",
+        "risk_mid": "⚖️ Обычный",
+        "risk_high": "🔥 Смелый",
+        "at_risk_line": "{name} — {risk}% (на счёте $10 000 стоп ≈ −${usd})",
+        "at_risk_ask": "⚖️ <b>Риск на сделку · счёт {login}</b>\n\nСейчас: <b>{risk}%</b> от средств.\n\n{examples}\n\n"
+                       "Больше риск — больше прибыль в хорошие месяцы, но и просадки глубже. "
+                       "Тейк, стоп и сигналы те же, меняется только лот.",
+        "at_risk_set": "✅ Счёт <b>{login}</b>: риск {name} <b>{risk}%</b> на сделку. Действует со следующего сигнала.",
+        "at_risk_high_note": "\n\n⚠️ Смелый риск: серия стопов уменьшит депозит быстрее. "
+                             "Выбирайте его, только если готовы к просадке 40–60 %.",
+    },
+    "en": {
+        "btn_risk_acc": "⚖️ Risk {risk}% · {login}",
+        "btn_back": "⬅️ Back",
+        "risk_low": "🛡 Calm",
+        "risk_mid": "⚖️ Normal",
+        "risk_high": "🔥 Bold",
+        "at_risk_line": "{name} — {risk}% (on a $10,000 account a stop ≈ −${usd})",
+        "at_risk_ask": "⚖️ <b>Risk per trade · account {login}</b>\n\nNow: <b>{risk}%</b> of equity.\n\n{examples}\n\n"
+                       "Higher risk means more profit in good months, but deeper drawdowns. "
+                       "Take profit, stop and signals stay the same; only the lot size changes.",
+        "at_risk_set": "✅ Account <b>{login}</b>: {name} risk <b>{risk}%</b> per trade. Applies from the next signal.",
+        "at_risk_high_note": "\n\n⚠️ Bold risk: a run of stops shrinks the deposit faster. "
+                             "Choose it only if you can accept a 40–60% drawdown.",
+    },
+    "uz": {
+        "btn_risk_acc": "⚖️ Xavf {risk}% · {login}",
+        "btn_back": "⬅️ Orqaga",
+        "risk_low": "🛡 Ehtiyotkor",
+        "risk_mid": "⚖️ Oddiy",
+        "risk_high": "🔥 Dadil",
+        "at_risk_line": "{name} — {risk}% ($10 000 hisobda stop ≈ −${usd})",
+        "at_risk_ask": "⚖️ <b>Bitta savdoga xavf · hisob {login}</b>\n\nHozir: <b>{risk}%</b> mablagʻdan.\n\n{examples}\n\n"
+                       "Xavf katta boʻlsa, yaxshi oylarda foyda koʻproq, lekin pasayishlar ham chuqurroq. "
+                       "Take, stop va signallar oʻsha-oʻsha, faqat lot oʻzgaradi.",
+        "at_risk_set": "✅ Hisob <b>{login}</b>: {name} xavf <b>{risk}%</b> har savdoga. Keyingi signaldan amal qiladi.",
+        "at_risk_high_note": "\n\n⚠️ Dadil xavf: ketma-ket stoplar depozitni tezroq kamaytiradi. "
+                             "Faqat 40–60 % pasayishga tayyor boʻlsangiz tanlang.",
+    },
+}
+for _lang, _texts in RISK_TEXTS.items():
+    TEXTS[_lang].update(_texts)
