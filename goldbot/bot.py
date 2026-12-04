@@ -313,10 +313,30 @@ def part_split(lang: str, s: dict, status: str | None = None) -> str:
              total=f"{signal_pips(s, status):+.0f}")
 
 
-def stats_text(lang: str, rows: list[dict], tz: str) -> str:
-    """Статистика для подписчиков: итоги и последние сигналы со входом, выходом и результатом."""
+STATS_PERIODS = {"week": 7, "month": 30, "all": None}   # кнопки под «Статистикой»: дней назад (None — всё время)
+
+
+def stats_period_rows(rows: list[dict], period: str, at: datetime | None = None) -> list[dict]:
+    """Сигналы за выбранный период: неделя — последние 7 дней, месяц — 30 дней, «all» — все."""
+    days = STATS_PERIODS.get(period)
+    if not days:
+        return rows
+    since = (at or now()) - timedelta(days=days)
+    return [r for r in rows if datetime.fromisoformat(r["created_at"]) >= since]
+
+
+def stats_period_kb(lang: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text=t(lang, f"btn_stats_{p}"), callback_data=f"stp:{p}") for p in STATS_PERIODS]])
+
+
+def stats_text(lang: str, rows: list[dict], tz: str, period: str | None = None) -> str:
+    """Статистика для подписчиков: итоги и последние сигналы со входом, выходом и результатом.
+    period — выбранный период (week/month/all): его название ставим первой строкой."""
     from datetime import datetime
     if not rows:
+        if period:
+            return t(lang, "stats_period_empty", title=t(lang, f"stats_title_{period}"))
         return t(lang, "stats_empty")
     win = [r for r in rows if r["status"] in WIN]   # тейк, безубыток после фиксации, разворот
     sl = [r for r in rows if r["status"] == "sl"]
@@ -325,6 +345,8 @@ def stats_text(lang: str, rows: list[dict], tz: str) -> str:
     n_open = sum(1 for r in rows if r["status"] == "open")
     out = t(lang, "stats_head", total=len(rows), tp=len(win), sl=len(sl), open=n_open,
             wr=f"{100 * len(win) / closed:.0f}%" if closed else "—", pips=f"{total:+.0f}")
+    if period:
+        out = f"🗓 <b>{t(lang, f'stats_title_{period}')}</b>\n" + out
     for r in rows[:15]:
         v = signal_pips(r)
         if r["status"] == "tp":   # пипсы хода цены до тейка; при фиксации части ниже — итог на весь лот
@@ -2261,15 +2283,28 @@ class App:
         @r.message(F.text.in_(variants("btn_stats")))
         @r.message(Command("stats"))
         async def statistics(m: Message):
+            """Сначала спрашиваем период: недельная, месячная или общая статистика."""
             lang = await self.lang_of(m.from_user.id)
-            rows = await self.db.last_signals(1000)
+            await m.answer(t(lang, "stats_choose"), reply_markup=stats_period_kb(lang))
+
+        @r.callback_query(F.data.startswith("stp:"))
+        async def statistics_period(c: CallbackQuery):
+            period = c.data.split(":", 1)[1]
+            if period not in STATS_PERIODS:
+                await c.answer()
+                return
+            await c.answer()
+            lang = await self.lang_of(c.from_user.id)
+            m = c.message
+            rows = stats_period_rows(await self.db.last_signals(5000), period)
             if rows:  # сначала картинка-отчёт, потом подробности текстом
                 try:
-                    png = await asyncio.to_thread(render_stats, rows, lang, config.display_tz, PIP)
+                    png = await asyncio.to_thread(render_stats, rows, lang, config.display_tz, PIP,
+                                                  title=t(lang, f"stats_title_{period}"))
                     await m.answer_photo(BufferedInputFile(png, "stats.png"))
                 except Exception:  # noqa: BLE001
                     log.exception("stats chart")
-            await self.send_long(m.chat.id, stats_text(lang, rows, config.display_tz))
+            await self.send_long(m.chat.id, stats_text(lang, rows, config.display_tz, period))
             if config.myfxbook_url:   # независимая проверенная статистика реального счёта
                 await m.answer(t(lang, "myfxbook_text"), reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
                     InlineKeyboardButton(text=t(lang, "btn_myfxbook"), url=config.myfxbook_url)]]),

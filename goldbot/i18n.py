@@ -44,6 +44,14 @@ TEXTS: dict[str, dict[str, str]] = {
         "stats_sl": "❌ Stop Loss: выход {exit}, −{pips} пипсов",
         "stats_open": "⏳ В работе",
         "stats_empty": "📈 Сигналов пока не было.",
+        "stats_choose": "📈 За какой период показать статистику?",
+        "btn_stats_week": "📅 Недельная",
+        "btn_stats_month": "🗓 Месячная",
+        "btn_stats_all": "📊 Общая",
+        "stats_title_week": "Статистика за 7 дней",
+        "stats_title_month": "Статистика за 30 дней",
+        "stats_title_all": "Статистика за всё время",
+        "stats_period_empty": "📈 {title}: сигналов не было.",
         "hello": ("👋 Привет, {name}!\n\n"
                   "Я бот сигналов по <b>золоту (XAUUSD)</b>.\n"
                   "• 📊 <b>Сигнал</b> — анализ рынка и ожидаемый сетап; подтверждённые сигналы приходят сами\n"
@@ -336,6 +344,14 @@ TEXTS: dict[str, dict[str, str]] = {
         "stats_sl": "❌ Stop Loss: exit {exit}, −{pips} pips",
         "stats_open": "⏳ Open",
         "stats_empty": "📈 No signals yet.",
+        "stats_choose": "📈 Which period should I show?",
+        "btn_stats_week": "📅 Weekly",
+        "btn_stats_month": "🗓 Monthly",
+        "btn_stats_all": "📊 All time",
+        "stats_title_week": "Statistics for 7 days",
+        "stats_title_month": "Statistics for 30 days",
+        "stats_title_all": "All-time statistics",
+        "stats_period_empty": "📈 {title}: no signals.",
         "hello": ("👋 Hi, {name}!\n\n"
                   "I'm a <b>gold (XAUUSD)</b> signals bot.\n"
                   "• 📊 <b>Signal</b> — market analysis and the expected setup; confirmed signals arrive automatically\n"
@@ -629,6 +645,14 @@ TEXTS: dict[str, dict[str, str]] = {
         "stats_sl": "❌ Stop Loss: chiqish {exit}, −{pips} pips",
         "stats_open": "⏳ Ochiq",
         "stats_empty": "📈 Hali signallar boʻlmagan.",
+        "stats_choose": "📈 Qaysi davr statistikasini koʻrsatay?",
+        "btn_stats_week": "📅 Haftalik",
+        "btn_stats_month": "🗓 Oylik",
+        "btn_stats_all": "📊 Umumiy",
+        "stats_title_week": "7 kunlik statistika",
+        "stats_title_month": "30 kunlik statistika",
+        "stats_title_all": "Umumiy statistika",
+        "stats_period_empty": "📈 {title}: signallar boʻlmagan.",
         "hello": ("👋 Salom, {name}!\n\n"
                   "Men <b>oltin (XAUUSD)</b> boʻyicha signallar botiman.\n"
                   "• 📊 <b>Signal</b> — bozor tahlili va kutilayotgan setap; tasdiqlangan signallar oʻzi keladi\n"
