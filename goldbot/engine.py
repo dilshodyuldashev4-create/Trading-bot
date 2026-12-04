@@ -205,6 +205,12 @@ class SignalEngine:
         self.prop_news_re: Optional[re.Pattern] = None
         self.on_prop_news_close: Optional[Callable[[dict, float, dict, int], Awaitable[None]]] = None
         self._prop_news_done: set[tuple[int, str]] = set()
+        # все счета: за news_guard_min минут до NFP / CPI / ФРС (шаблон prop_news_re) сделкам в прибыли —
+        # половину закрыть и стоп в безубыток, в прибыли ≥ news_guard_close_r стопов — закрыть целиком; новых входов
+        # нет до конца паузы выхода новости. Убыточные ведёт их стоп (reports/nfp_close_research.md; 0 — выкл.)
+        self.news_guard_min = 0
+        self.news_guard_close_r = 2.0
+        self.on_news_lock: Optional[Callable[[dict, float, dict, int], Awaitable[None]]] = None
         # стоп/тейк по волатильности: множители ATR(14) таймфрейма стратегии (0 — фиксированные пипсы)
         self.sl_atr = self.tp_atr = 0.0
         self.sl_min_pips = 50.0
@@ -442,12 +448,17 @@ class SignalEngine:
     async def prop_news(self, now: pd.Timestamp) -> dict | None:
         """Самая сильная новость США (NFP, CPI, ФРС) выйдет в ближайшие prop_news_min минут
         или вышла меньше news_hot_after минут назад — время, когда проп-счёт не держит сделок."""
-        if self.prop_news_min <= 0 or self.prop_news_re is None:
+        return await self.top_news(now, self.prop_news_min)
+
+    async def top_news(self, now: pd.Timestamp, before: int) -> dict | None:
+        """Самая сильная новость США (NFP, CPI, ФРС) выйдет в ближайшие before минут
+        или вышла меньше news_hot_after минут назад."""
+        if before <= 0 or self.prop_news_re is None:
             return None
         try:
             events = await self.db.events_between(
                 (now - pd.Timedelta(minutes=self.news_hot_after)).to_pydatetime(),
-                (now + pd.Timedelta(minutes=self.prop_news_min)).to_pydatetime())
+                (now + pd.Timedelta(minutes=before)).to_pydatetime())
         except Exception:  # noqa: BLE001
             log.exception("prop news check")
             return None
@@ -487,6 +498,53 @@ class SignalEngine:
             except Exception:  # noqa: BLE001
                 log.exception("prop news close #%s", s["id"])
             n += 1
+        return n
+
+    async def news_guard_check(self, now: pd.Timestamp, price: float) -> int:
+        """За news_guard_min минут до NFP / CPI / ФРС защищает прибыль открытых сделок (один раз на сделку):
+        прибыль ≥ news_guard_close_r стопов — закрыть целиком (статус «news»); меньше и часть ещё не
+        зафиксирована — зафиксировать часть по текущей цене и стоп остатка в безубыток. Сделки в минусе и уже
+        в безубытке не трогаем. На истории: +781 % против +780 %, просадка 28.3 % против 29.7 %
+        (reports/nfp_close_research.md)."""
+        if self.news_guard_min <= 0:
+            return 0
+        ev = await self.top_news(now, self.news_guard_min)
+        if ev is None:
+            return 0
+        ts = pd.Timestamp(ev["ts"])
+        ts = ts if ts.tzinfo else ts.tz_localize("UTC")
+        if ts < now:
+            return 0  # новость уже вышла — поздно
+        mins = max(1, int((ts - now).total_seconds() // 60))
+        n = 0
+        for s in await self.db.open_signals():
+            if s.get("prop_only"):
+                continue  # проп-сделки закрывает prop_news_close_check
+            d, dist = s["direction"], abs(s["entry"] - s["sl"])
+            gain = d * (price - s["entry"])
+            if dist <= 0 or gain <= 0:
+                continue  # в минусе — сделку ведёт её стоп (закрывать убыточные на истории хуже)
+            if gain >= self.news_guard_close_r * dist:
+                await self.db.close_signal(s["id"], "news", price)
+                log.info("signal #%s closed before news %s at %.2f (%+.1fR)", s["id"], ev.get("title"), price,
+                         gain / dist)
+                self.busy(f"закрытие перед новостью #{s['id']}")
+                if self.on_news_close is not None:
+                    await self.on_news_close(s, price, ev, mins)
+                n += 1
+            elif s.get("part") and not s.get("part_at"):
+                # фиксация части по текущей цене: tp1 = цена, чтобы итог в статистике был честным
+                await self.db.set_tp1(s["id"], price)
+                s["tp1"] = price
+                s["part_at"] = await self.db.set_partial(s["id"])
+                log.info("signal #%s: %.0f%% fixed at %.2f before news %s, stop to breakeven", s["id"],
+                         100 * s["part"], price, ev.get("title"))
+                self.busy(f"фиксация перед новостью #{s['id']}")
+                if self.on_news_lock is not None:
+                    await self.on_news_lock(s, price, ev, mins)
+                elif self.on_partial is not None:
+                    await self.on_partial(s, price)
+                n += 1
         return n
 
     async def news_close_check(self, now: pd.Timestamp, price: float) -> int:
@@ -607,6 +665,10 @@ class SignalEngine:
                 await self.on_price(price)
             except Exception:  # noqa: BLE001
                 log.exception("on_price")
+        try:
+            await self.news_guard_check(now, price)
+        except Exception:  # noqa: BLE001 — без защиты перед новостью работаем как раньше
+            log.exception("news guard")
         await self.news_close_check(now, price)
         await self.prop_news_close_check(now, price)
 
@@ -715,6 +777,10 @@ class SignalEngine:
             if hot is not None:
                 log.info("signal skipped (%s): release of %s at %s", st.key, hot.get("title"), hot.get("ts"))
                 return None  # момент выхода новости: резкие движения в обе стороны
+        top = await self.top_news(now, self.news_guard_min)
+        if top is not None:
+            log.info("signal skipped (%s): %s at %s soon", st.key, top.get("title"), top.get("ts"))
+            return None  # перед NFP / CPI / ФРС сделки защищены — новых не открываем до конца паузы выхода
 
         d = raw
         if d == 0:
@@ -875,7 +941,7 @@ class SignalEngine:
             log.info("news signal skipped: %s while an opposite trade is open", side)
             return None   # как у стратегий: встречный сигнал, пока открыта сделка в другую сторону, не даём
         hot = await self.news_hot(now) if self.news_pause_min > 0 else None
-        if hot is not None:
+        if hot is not None or await self.top_news(now, self.news_guard_min) is not None:
             return None   # момент выхода новости из календаря — рывки в обе стороны
         st = STRATEGIES["news"]
         df = await self._candles(st.timeframe, now, cache)

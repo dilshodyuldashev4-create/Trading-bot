@@ -689,6 +689,67 @@ class PropNewsCloseTests(unittest.TestCase):
         run(go())
 
 
+class NewsGuardTests(unittest.TestCase):
+    def test_profit_protected_before_nfp(self):
+        """За 30 минут до NFP: сделка в прибыли ≥ 2R закрывается целиком, в меньшей прибыли — часть по текущей
+        цене и безубыток, в минусе и проп-сделка не трогаются; второй раз не срабатывает; новых входов нет
+        до +15 мин после новости; пособия по безработице защиту не включают."""
+        import re as _re
+        from goldbot.results import signal_pips
+
+        async def go():
+            with tempfile.TemporaryDirectory() as d:
+                db = DB(os.path.join(d, "t.db"))
+                await db.connect()
+                t0 = pd.Timestamp("2026-12-04 13:30", tz="UTC")
+                ev = lambda k, title, ts: {"key": k, "ts": ts.isoformat(), "country": "USD", "title": title,  # noqa: E731
+                                           "impact": "High", "forecast": "", "previous": "", "actual": ""}
+                await db.upsert_events([ev("nfp", "Non-Farm Employment Change", t0),
+                                        ev("cl", "Unemployment Claims", t0 + pd.Timedelta(days=6))])
+                closed, locked = [], []
+
+                async def on_close(s, price, e, mins):
+                    closed.append((s["id"], price, mins))
+
+                async def on_lock(s, price, e, mins):
+                    locked.append((s["id"], s["tp1"], mins))
+                eng = SignalEngine(db, None, "combo", 100, 200, "UTC", None, None)
+                eng.on_news_close, eng.on_news_lock = on_close, on_lock
+                eng.prop_news_re = _re.compile(r"non-farm|\bcpi\b|federal funds rate|fomc statement", _re.I)
+                # SELL от 3707, стоп 3727 (риск $20): при 3645 прибыль 3.1R — закрыть
+                big = await db.add_signal("combo", -1, 3707.0, 3727.0, 3627.0, 3687.0, 0.5)
+                # SELL от 3655, стоп 3675: при 3645 прибыль 0.5R — половину и безубыток
+                small = await db.add_signal("combo", -1, 3655.0, 3675.0, 3595.0, 3635.0, 0.5)
+                # BUY от 3650 в минусе — не трогаем
+                loss = await db.add_signal("combo", 1, 3650.0, 3630.0, 3710.0, 3670.0, 0.5)
+                prop = await db.add_signal("combo", -1, 3700.0, 3720.0, 3640.0, prop_only=True)
+                m = lambda x: t0 + pd.Timedelta(minutes=x)  # noqa: E731
+                self.assertEqual(await eng.news_guard_check(m(-29), 3645.0), 0)   # выключено
+                eng.news_guard_min = 30
+                self.assertEqual(await eng.news_guard_check(m(-45), 3645.0), 0)   # рано
+                self.assertEqual(await eng.news_guard_check(m(-29), 3645.0), 2)
+                self.assertEqual(closed, [(big, 3645.0, 29)])
+                self.assertEqual(locked, [(small, 3645.0, 29)])
+                self.assertEqual(await eng.news_guard_check(m(-20), 3640.0), 0)   # уже сделано
+                rows = {r["id"]: r for r in await db.last_signals(10)}
+                self.assertEqual(rows[big]["status"], "news")
+                self.assertAlmostEqual(signal_pips(rows[big]), 620)
+                self.assertTrue(rows[small]["part_at"])
+                self.assertEqual(rows[small]["tp1"], 3645.0)
+                self.assertEqual(rows[loss]["status"], "open")
+                self.assertFalse(rows[loss]["part_at"])
+                self.assertIn(prop, {s["id"] for s in await db.open_signals()})
+                self.assertEqual(await eng.news_guard_check(m(1), 3640.0), 0)     # новость вышла — поздно
+                # новых входов нет с −30 до +15 мин
+                self.assertIsNotNone(await eng.top_news(m(-30), eng.news_guard_min))
+                self.assertIsNotNone(await eng.top_news(m(14), eng.news_guard_min))
+                self.assertIsNone(await eng.top_news(m(15), eng.news_guard_min))
+                self.assertIsNone(await eng.top_news(m(-31), eng.news_guard_min))
+                self.assertIsNone(await eng.top_news(t0 + pd.Timedelta(days=6, minutes=-10), eng.news_guard_min))
+                await db.close()
+        run(go())
+
+
 class OppositeSignalTests(unittest.TestCase):
     def test_no_opposite_signal_while_trade_open(self):
         """Пока открыта сделка BUY, другая стратегия не даёт SELL (и наоборот); второй сигнал в ту же
