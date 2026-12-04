@@ -1149,6 +1149,8 @@ MANAGE_TEXTS: dict[str, dict[str, str]] = {
                     "2️⃣ Перенесите Stop Loss остатка в <b>безубыток: {entry}</b> (цена входа).\n"
                     "3️⃣ Остаток держите до Take Profit <b>{tp}</b>.\n\n"
                     "Теперь сделка уже не может закрыться в минус."),
+        "news_lock_head": ("⚠️ Через {mins} мин важная новость США: <b>{title}</b> — золото может резко прыгнуть. "
+                           "Защищаем прибыль заранее.\n\n"),
         "partial_lot": "\n\n📦 Ваш лот {lot}: закройте <b>{close}</b>, оставьте {left}. Зафиксировано ≈ <b>+${pnl}</b>",
         "partial_min": ("\n\n📦 Ваш лот {lot} нельзя разделить: просто перенесите стоп в безубыток "
                         "или закройте сделку целиком, если хотите забрать прибыль сейчас."),
@@ -1183,6 +1185,8 @@ MANAGE_TEXTS: dict[str, dict[str, str]] = {
                     "2️⃣ Move the Stop Loss of the rest to <b>breakeven: {entry}</b> (entry price).\n"
                     "3️⃣ Keep the rest until Take Profit <b>{tp}</b>.\n\n"
                     "The trade can no longer close at a loss."),
+        "news_lock_head": ("⚠️ A major US release is due in {mins} min: <b>{title}</b> — gold can jump sharply. "
+                           "Protecting the profit in advance.\n\n"),
         "partial_lot": "\n\n📦 Your lot {lot}: close <b>{close}</b>, keep {left}. Locked in ≈ <b>+${pnl}</b>",
         "partial_min": ("\n\n📦 Your lot {lot} can't be split: just move the stop to breakeven, "
                         "or close the whole trade if you want the profit now."),
@@ -1217,6 +1221,8 @@ MANAGE_TEXTS: dict[str, dict[str, str]] = {
                     "2️⃣ Qolgan qismning Stop Lossini <b>zararsizlikka: {entry}</b> (kirish narxi) oʻtkazing.\n"
                     "3️⃣ Qolganini Take Profit <b>{tp}</b> gacha ushlang.\n\n"
                     "Endi bitim zarar bilan yopilmaydi."),
+        "news_lock_head": ("⚠️ {mins} daqiqadan soʻng AQShning muhim yangiligi: <b>{title}</b> — oltin keskin sakrashi mumkin. "
+                           "Foydani oldindan himoya qilamiz.\n\n"),
         "partial_lot": "\n\n📦 Sizning lotingiz {lot}: <b>{close}</b> ni yoping, {left} qoldiring. Olingan foyda ≈ <b>+${pnl}</b>",
         "partial_min": ("\n\n📦 {lot} lotni boʻlib boʻlmaydi: stopni zararsizlikka oʻtkazing "
                         "yoki foydani hozir olmoqchi boʻlsangiz, bitimni toʻliq yoping."),

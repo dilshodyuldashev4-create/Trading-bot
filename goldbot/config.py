@@ -150,6 +150,11 @@ class Config:
     # проп-счета: за столько минут до NFP, CPI и решения ФРС закрыть их сделки и не входить до конца паузы
     # выхода новости (reports/news_research.md; 0 — выкл.). Какие новости — шаблон по названию в календаре
     prop_news_close_min: int = int(os.getenv("PROP_NEWS_CLOSE_MIN", "30"))
+    # все счета: за столько минут до NFP, CPI и ФРС сделкам в прибыли — половину закрыть и стоп в безубыток,
+    # в прибыли ≥ NEWS_GUARD_CLOSE_R стопов — закрыть целиком; новых входов нет до +NEWS_HOT_AFTER мин после
+    # новости (reports/nfp_close_research.md; 0 — выкл.)
+    news_guard_min: int = int(os.getenv("NEWS_GUARD_MIN", "30"))
+    news_guard_close_r: float = float(os.getenv("NEWS_GUARD_CLOSE_R", "2"))
     prop_news_titles: str = os.getenv("PROP_NEWS_TITLES", r"non-farm|\bcpi\b|federal funds rate|fomc statement")
     # утренний разбор рынка в это местное время (пн–пт); пусто — выключен
     morning_review: str = os.getenv("MORNING_REVIEW", "08:00")

@@ -440,6 +440,9 @@ class App:
         self.engine.news_event_bias = self.news.event_bias
         self.engine.news_hot_before, self.engine.news_hot_after = config.news_hot_before, config.news_hot_after
         self.engine.prop_news_min = config.prop_news_close_min
+        self.engine.news_guard_min = config.news_guard_min
+        self.engine.news_guard_close_r = config.news_guard_close_r
+        self.engine.on_news_lock = self.broadcast_news_lock
         self.engine.prop_news_re = re.compile(config.prop_news_titles, re.I) if config.prop_news_titles else None
         self.engine.on_prop_news_close = self.prop_news_close
         self.autotrader: AutoTrader | None = None
@@ -889,9 +892,13 @@ class App:
         declined |= await self.ps_only_uids() - set(results) - set(cards)
         await self.broadcast([u for u in await self.db.all_user_ids() if u not in declined], make)
 
-    async def broadcast_partial(self, s: dict, price: float) -> None:
+    async def broadcast_news_lock(self, s: dict, price: float, ev: dict, mins: int) -> None:
+        """За NEWS_GUARD_MIN минут до NFP / CPI / ФРС: часть прибыли — по текущей цене, остаток в безубыток."""
+        await self.broadcast_partial(s, price, news=(ev, mins))
+
+    async def broadcast_partial(self, s: dict, price: float, news: tuple[dict, int] | None = None) -> None:
         """Цена дошла до TP1: тем, кто получил сигнал — закрыть часть и перенести стоп в безубыток;
-        на счетах автоторговли бот делает это сам."""
+        на счетах автоторговли бот делает это сам. news — (событие, минут до него): фиксация перед новостью."""
         self.spawn(self.autotrade_partial(s["id"], s.get("part") or 0))
         if s.get("prop_only"):
             return
@@ -903,10 +910,15 @@ class App:
         tp1_pips = abs(s["tp1"] - s["entry"]) / PIP
         lots = await self.db.signal_lots(s["id"])
 
+        def head(lang: str) -> str:
+            if news is None:
+                return ""
+            return t(lang, "news_lock_head", mins=news[1], title=html.escape(news[0].get("title", "")))
+
         def make(u: int):
             lang = norm(langs.get(u))
-            text = t(lang, "partial", id=s["id"], side=side, tp1=f"{s['tp1']:.2f}", price=f"{price:.2f}", pct=pct,
-                     entry=f"{s['entry']:.2f}", tp=f"{s['tp']:.2f}", pips=f"{tp1_pips:.0f}")
+            text = head(lang) + t(lang, "partial", id=s["id"], side=side, tp1=f"{s['tp1']:.2f}", price=f"{price:.2f}",
+                                  pct=pct, entry=f"{s['entry']:.2f}", tp=f"{s['tp']:.2f}", pips=f"{tp1_pips:.0f}")
             lot = lots.get(u) or 0
             if lot:
                 close = split_volume(lot, s.get("part") or 0)   # как на автоторговле: 0.03 → закрыть 0.02
@@ -917,7 +929,7 @@ class App:
                     text += t(lang, "partial_min", lot=f"{lot:.2f}")
             return self.bot.send_message(u, text, **reply_to(cards.get(u)))
 
-        await self.chan_text(lambda lang: t(lang, "partial", id=s["id"], side=side, tp1=f"{s['tp1']:.2f}",
+        await self.chan_text(lambda lang: head(lang) + t(lang, "partial", id=s["id"], side=side, tp1=f"{s['tp1']:.2f}",
                                             price=f"{price:.2f}", pct=pct, entry=f"{s['entry']:.2f}",
                                             tp=f"{s['tp']:.2f}", pips=f"{tp1_pips:.0f}"),
                              await self.chan_reply(s["id"]))

@@ -359,6 +359,11 @@ class DB:
         await self.conn.execute("UPDATE signals SET mfe=?, mae=? WHERE id=?", (mfe, mae, sid))
         await self.conn.commit()
 
+    async def set_tp1(self, sid: int, tp1: float) -> None:
+        """Уровень фиксации части (перед важной новостью — текущая цена)."""
+        await self.conn.execute("UPDATE signals SET tp1=? WHERE id=?", (tp1, sid))
+        await self.conn.commit()
+
     async def set_partial(self, sid: int) -> str:
         """Часть прибыли зафиксирована, остаток в безубытке."""
         at = _iso(now())
