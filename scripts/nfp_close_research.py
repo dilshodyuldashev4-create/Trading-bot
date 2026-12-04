@@ -55,7 +55,7 @@ W.g["simulate"] = g["simulate"]
 KEYS10 = W.KEYS10
 
 
-def run(real, mode=None, mins=30, events="top3", block=False, slip=0.0, news_slip=0.0, minp=0.0, big=1.0):
+def run(real, mode=None, mins=30, events="top3", block=False, slip=0.0, news_slip=0.0, minp=0.0, big=1.0, P=None):
     D, df, pin, Ex, F = real
     idx = df.index
     ev = N.tier1() if events == "top3" else N.high_approx(idx)
@@ -68,7 +68,7 @@ def run(real, mode=None, mins=30, events="top3", block=False, slip=0.0, news_sli
     hot = N.window_mask(idx, N.tier1(), 5, 15) if news_slip else None
 
     def sim(D2, ctx, keys):
-        g["P"], g["TP"] = W.g["P"], W.g["TP"]   # параметры бота ставит RE.trades_of
+        g["P"], g["TP"] = {**W.g["P"], **(P or {})}, W.g["TP"]   # параметры бота ставит RE.trades_of
         out = orig(D2, ctx, keys, cut)
         if hot is not None:   # вход или выход в −5…+15 мин от новости дороже на news_slip $
             for x in out:
