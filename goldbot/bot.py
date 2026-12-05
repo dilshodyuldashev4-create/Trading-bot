@@ -46,7 +46,7 @@ from .lots import fmt_usd, lot_for, money, parse_capital
 from .market import Failover, make_provider
 from .news import NewsService
 from .results import WIN, move_pips, part_pips, signal_pips, tp1_move_pips
-from .health import AlertHandler, Watch, backup_db, market_stalled, stall_reason
+from .health import TG_FILE_LIMIT, AlertHandler, Watch, backup_db, export_db, market_stalled, stall_reason
 
 log = logging.getLogger(__name__)
 
@@ -2669,9 +2669,15 @@ class App:
             if not self.is_admin(m.from_user.id):
                 return
             now = pd.Timestamp.now(tz="UTC").tz_convert(config.display_tz)
-            path = await asyncio.to_thread(backup_db, config.db_path, config.backup_keep, now.to_pydatetime())
-            await m.answer_document(BufferedInputFile(path.read_bytes(), f"goldbot-{now:%Y-%m-%d_%H%M}.db"),
-                                    caption=f"💾 Копия базы бота на {now:%d.%m.%Y %H:%M}")
+            await m.answer("⏳ Готовлю копию базы…")
+            try:
+                files, note = await asyncio.to_thread(export_db, config.db_path, f"goldbot-{now:%Y-%m-%d_%H%M}")
+                for i, (name, data) in enumerate(files):
+                    await m.answer_document(BufferedInputFile(data, name), caption=(
+                        f"💾 Копия базы на {now:%d.%m.%Y %H:%M} (gzip): {html.escape(note)}"[:1000] if i == 0 else None))
+            except Exception as e:  # noqa: BLE001
+                log.warning("exportdb", exc_info=True)
+                await m.answer(f"Не получилось: {html.escape(str(e))[:300]}")
 
         @r.message(Command("offset"))
         async def offset_cmd(m: Message, command: CommandObject):
@@ -3430,12 +3436,19 @@ class App:
         path = await asyncio.to_thread(backup_db, config.db_path, config.backup_keep, local.to_pydatetime())
         log.info("database backup: %s", path)
         if config.backup_to_admin:
-            data = path.read_bytes()
+            data, name = path.read_bytes(), path.name
+            if len(data) > TG_FILE_LIMIT:   # больше 50 МБ Telegram не примет — шлём сжатую
+                import gzip
+                data, name = gzip.compress(data, 6), name + ".gz"
+            if len(data) > TG_FILE_LIMIT:
+                await self.notify_admins(f"💾 Копия базы за {local:%d.%m.%Y} сохранена в botdata/backups, "
+                                         "но не влезает в Telegram. Для сверки сделок — /exportdb.")
+                return True
             for a in config.admin_ids:
                 await self._send(a, lambda a=a: self.bot.send_document(
-                    a, BufferedInputFile(data, path.name), disable_notification=True,
-                    caption=f"💾 Копия базы бота за {local:%d.%m.%Y}. Восстановить: положить файл вместо "
-                            f"botdata/{Path(config.db_path).name} и перезапустить бота."))
+                    a, BufferedInputFile(data, name), disable_notification=True,
+                    caption=f"💾 Копия базы бота за {local:%d.%m.%Y}. Восстановить: положить файл "
+                            f"(распаковав .gz) вместо botdata/{Path(config.db_path).name} и перезапустить бота."))
         return True
 
     async def video_check_loop(self) -> None:
