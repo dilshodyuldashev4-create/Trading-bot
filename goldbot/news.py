@@ -28,7 +28,7 @@ KEYWORDS = re.compile(
 CORE = re.compile(r"\b(gold|xau|bullion|precious|fed|fomc|powell|dxy|treasur\w*|yields?|rate cuts?|rate hikes?|"
                   r"interest rates?|cpi|pce|payrolls?|nfp|wars?|sanctions?|missiles?|ceasefire|geopolit\w*|"
                   r"tariffs?|safe.haven)\b", re.I)
-GT_LANG = {"ru": "ru", "uz": "uz", "en": "en"}
+GT_LANG = {c: c for c in ("ru", "uz", "en", "tr", "kk", "ky", "tg", "ar", "es", "hi", "id")}
 GT_URL = "https://translate.googleapis.com/translate_a/single"
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"

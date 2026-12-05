@@ -5,7 +5,7 @@ import unittest
 
 from goldbot import changelog
 from goldbot.db import DB
-from goldbot.i18n import LANGS
+from goldbot.i18n import BASE_LANGS as LANGS
 
 
 class ChangelogTests(unittest.TestCase):

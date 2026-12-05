@@ -230,5 +230,15 @@ TEXTS: dict[str, dict[str, str]] = {
 }
 
 
+def _add_locales() -> None:
+    """Новые языки (goldbot/locales): свой перевод поверх языка-запаски, чтобы были все ключи."""
+    from .i18n import LOCALES
+    for code, mod in LOCALES.items():
+        TEXTS[code] = {**TEXTS[mod.FALLBACK], **getattr(mod, "WEBAPP", {})}
+
+
+_add_locales()
+
+
 def texts(lang: str) -> dict[str, str]:
     return TEXTS.get(lang) or TEXTS["ru"]

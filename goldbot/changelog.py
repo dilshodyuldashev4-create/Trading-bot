@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from .i18n import DEFAULT, norm
+from .i18n import DEFAULT, base, norm
 
 log = logging.getLogger(__name__)
 
@@ -23,6 +23,23 @@ LOGO = Path(__file__).parent / "assets" / "logo.jpg"
 CAPTION_LIMIT = 1024  # подпись к фото в Telegram
 
 RELEASES: list[dict] = [
+    {
+        "version": "2026-12-05.1",
+        "ru": ["🌐 Бот теперь говорит на 11 языках: русский, английский, узбекский, турецкий, казахский, кыргызский, "
+               "таджикский, арабский, испанский, хинди и индонезийский. Сменить язык: /language"],
+        "en": ["🌐 The bot now speaks 11 languages: Russian, English, Uzbek, Turkish, Kazakh, Kyrgyz, Tajik, Arabic, "
+               "Spanish, Hindi and Indonesian. Change the language: /language"],
+        "uz": ["🌐 Bot endi 11 tilda gapiradi: rus, ingliz, oʻzbek, turk, qozoq, qirgʻiz, tojik, arab, ispan, hind va "
+               "indonez tillarida. Tilni oʻzgartirish: /language"],
+        "tr": ["🌐 Bot artık 11 dil konuşuyor, Türkçe de dahil. Dili değiştirmek için: /language"],
+        "kk": ["🌐 Бот енді 11 тілде сөйлейді, соның ішінде қазақша. Тілді ауыстыру: /language"],
+        "ky": ["🌐 Бот эми 11 тилде сүйлөйт, анын ичинде кыргызча. Тилди алмаштыруу: /language"],
+        "tg": ["🌐 Бот акнун бо 11 забон гап мезанад, аз ҷумла тоҷикӣ. Иваз кардани забон: /language"],
+        "ar": ["🌐 البوت يتحدث الآن 11 لغة، منها العربية. لتغيير اللغة: /language"],
+        "es": ["🌐 El bot ahora habla 11 idiomas, entre ellos el español. Cambiar el idioma: /language"],
+        "hi": ["🌐 बॉट अब 11 भाषाओं में बात करता है, जिनमें हिन्दी भी है। भाषा बदलें: /language"],
+        "id": ["🌐 Bot kini berbicara dalam 11 bahasa, termasuk Bahasa Indonesia. Ganti bahasa: /language"],
+    },
     {
         "version": "2026-11-27.4",
         "ru": [
@@ -410,11 +427,27 @@ HEAD = {
     "ru": "🚀 <b>XAUUSD GOLD — новая версия бота!</b>\n\nЧто нового:",
     "en": "🚀 <b>XAUUSD GOLD — a new version of the bot!</b>\n\nWhat's new:",
     "uz": "🚀 <b>XAUUSD GOLD — botning yangi versiyasi!</b>\n\nNimalar yangi:",
+    "tr": "🚀 <b>XAUUSD GOLD — botun yeni sürümü!</b>\n\nYenilikler:",
+    "kk": "🚀 <b>XAUUSD GOLD — боттың жаңа нұсқасы!</b>\n\nНе жаңа:",
+    "ky": "🚀 <b>XAUUSD GOLD — боттун жаңы версиясы!</b>\n\nЭмне жаңы:",
+    "tg": "🚀 <b>XAUUSD GOLD — версияи нави бот!</b>\n\nЧӣ нав аст:",
+    "ar": "🚀 <b>XAUUSD GOLD — إصدار جديد من البوت!</b>\n\nما الجديد:",
+    "es": "🚀 <b>XAUUSD GOLD — ¡nueva versión del bot!</b>\n\nNovedades:",
+    "hi": "🚀 <b>XAUUSD GOLD — बॉट का नया संस्करण!</b>\n\nक्या नया है:",
+    "id": "🚀 <b>XAUUSD GOLD — versi baru bot!</b>\n\nApa yang baru:",
 }
 FOOT = {
     "ru": "👉 Чтобы пользоваться новыми функциями, нажмите /start",
     "en": "👉 To use the new features, press /start",
     "uz": "👉 Yangi funksiyalardan foydalanish uchun /start ni bosing",
+    "tr": "👉 Yeni özellikleri kullanmak için /start tuşuna basın",
+    "kk": "👉 Жаңа мүмкіндіктерді пайдалану үшін /start басыңыз",
+    "ky": "👉 Жаңы мүмкүнчүлүктөрдү колдонуу үчүн /start басыңыз",
+    "tg": "👉 Барои истифодаи имкониятҳои нав /start-ро пахш кунед",
+    "ar": "👉 لاستخدام الميزات الجديدة اضغط /start",
+    "es": "👉 Para usar las novedades, pulsa /start",
+    "hi": "👉 नई सुविधाओं का उपयोग करने के लिए /start दबाएँ",
+    "id": "👉 Untuk memakai fitur baru, tekan /start",
 }
 
 
@@ -424,9 +457,10 @@ def latest() -> dict | None:
 
 def release_text(release: dict, lang: str | None) -> str:
     lang = norm(lang)
-    items = release.get(lang) or release[DEFAULT]
+    items = release.get(lang) or release.get(base(lang)) or release[DEFAULT]
     lines = "\n".join(f"• {x}" for x in items)
-    return f"{HEAD.get(lang, HEAD[DEFAULT])}\n\n{lines}\n\n{FOOT.get(lang, FOOT[DEFAULT])}"
+    b = base(lang)
+    return f"{HEAD.get(lang, HEAD.get(b, HEAD[DEFAULT]))}\n\n{lines}\n\n{FOOT.get(lang, FOOT.get(b, FOOT[DEFAULT]))}"
 
 
 def find(version: str) -> dict | None:
