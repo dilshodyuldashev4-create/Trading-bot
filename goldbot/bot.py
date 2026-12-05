@@ -2529,6 +2529,7 @@ class App:
                                        "/grantauto &lt;user_id&gt; &lt;дней&gt; — выдать автоторговлю без оплаты\n"
                                        "/usdt — заявки на оплату USDT, /usdtok &lt;номер&gt; — подтвердить вручную\n"
                                        "/refs — кто больше всех пригласил друзей\n"
+                                       "/exportdb — свежая копия базы файлом\n"
                                        "/feed — откуда сейчас берутся цены (брокер или запасной источник)\n"
                                        "/channel — Telegram-канал: подключение, язык постов, тестовый пост")
             await c.answer()
@@ -2661,6 +2662,16 @@ class App:
             if status == "sl":
                 await self.engine.check_day_stop()
             await m.answer(f"✅ Сигнал #{sid} закрыт: {status.upper()}, сообщение отправлено всем")
+
+        @r.message(Command("exportdb"))
+        async def exportdb_cmd(m: Message):
+            """Админу: свежая копия базы файлом прямо сейчас (безопасно на ходу, через sqlite backup)."""
+            if not self.is_admin(m.from_user.id):
+                return
+            now = pd.Timestamp.now(tz="UTC").tz_convert(config.display_tz)
+            path = await asyncio.to_thread(backup_db, config.db_path, config.backup_keep, now.to_pydatetime())
+            await m.answer_document(BufferedInputFile(path.read_bytes(), f"goldbot-{now:%Y-%m-%d_%H%M}.db"),
+                                    caption=f"💾 Копия базы бота на {now:%d.%m.%Y %H:%M}")
 
         @r.message(Command("offset"))
         async def offset_cmd(m: Message, command: CommandObject):
