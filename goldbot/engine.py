@@ -241,6 +241,10 @@ class SignalEngine:
         # потолок множителя лота (согласие × объём × вес стратегии) — не больше size_cap % риска при базовом 1 %
         # (reports/trade_0112_research.md); 0 — без потолка
         self.size_cap = 0.0
+        # рынок подтвердил направление (reports/profit6_research.md): в ту же сторону уже открыта сделка,
+        # которая в прибыли ≥ confirm_r её стопа, — лот × confirm_size (не выше size_cap). 1 — выключено
+        self.confirm_size = 1.0
+        self.confirm_r = 1.0
         # срочные новости: news_breaking(market) → оценка свежих заголовков; раз в news_signal_every секунд.
         # Сильная новость — сигнал в её сторону (лот × news_signal_size) и breaking_block_min минут без сигналов против
         self.news_breaking: Optional[Callable[[str], Awaitable[dict | None]]] = None
@@ -697,6 +701,14 @@ class SignalEngine:
                     log.exception("on_price")
         return result
 
+    async def confirmed(self, d: int, price: float) -> bool:
+        """В сторону d уже открыта сделка, которая в прибыли не меньше confirm_r своего стопа (1R = вход − стоп)."""
+        for s in await self.db.open_signals():
+            risk = abs(s["entry"] - s["sl"])
+            if s["direction"] == d and risk > 0 and d * (price - s["entry"]) >= self.confirm_r * risk:
+                return True
+        return False
+
     async def reversal_check(self, d: int, open_keys: set, open_dirs: set) -> int:
         """Стратегия дала сигнал d: открытые сделки в обратную сторону, которые в прибыли, закрываем по рынку."""
         opened = [s for s in await self.db.open_signals() if s["direction"] == -d]
@@ -845,6 +857,10 @@ class SignalEngine:
         tp = entry + d * tp_p * PIP
         tp1 = entry + d * tp1_p * PIP if tp1_p else None
         part = self.partial_pct if tp1 else 0.0
+        if self.confirm_size != 1.0 and st.key != "news" and await self.confirmed(d, entry):
+            log.info("signal (%s): %s trade already in profit ≥ %gR — lot × %g", st.key,
+                     "BUY" if d == 1 else "SELL", self.confirm_r, self.confirm_size)
+            size *= self.confirm_size
         if self.size_cap > 0:
             size = min(size, self.size_cap)
         size = round(size, 4)

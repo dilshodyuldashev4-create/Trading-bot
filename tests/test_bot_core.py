@@ -898,6 +898,39 @@ class SizeCapTests(unittest.TestCase):
         run(go())
 
 
+class ConfirmSizeTests(unittest.TestCase):
+    def test_lot_bigger_when_same_side_trade_in_profit(self):
+        async def go():
+            with tempfile.TemporaryDirectory() as d:
+                db = DB(os.path.join(d, "t.db"))
+                await db.connect()
+                sent = []
+
+                async def on_signal(s):
+                    sent.append(s)
+                df = m5_frame(days=6, start="2025-03-03 00:00")
+                prov = Replay(df, start=600)
+                eng = SignalEngine(db, prov, "squeeze", 1000, 2000, "UTC", on_signal, None)
+                eng.confirm_size, eng.confirm_r, eng.size_cap = 1.5, 1.0, 1.5
+                px = float(df.close.iloc[prov.pos - 1])
+                # открытая покупка другой стратегии: вход на 20 ниже цены, стоп ещё на 10 ниже → в прибыли 2R
+                await db.add_signal("amd", 1, px - 20, px - 30, px + 50, None, 0.0)
+                self.assertTrue(await eng.confirmed(1, px))
+                self.assertFalse(await eng.confirmed(-1, px))
+                self.assertFalse(await eng.confirmed(1, px - 15))   # в прибыли 0.5R — мало
+
+                async def direction(df_, now_, st=None):
+                    return 1
+                eng.direction = direction
+                t = (df.index[prov.pos - 1] + pd.Timedelta(minutes=5)).tz_localize("UTC")
+                await eng.tick(now=t)
+                prov.step(3)
+                await eng.tick(now=t + pd.Timedelta(minutes=15))
+                self.assertEqual([s.size for s in sent], [1.5])
+                await db.close()
+        run(go())
+
+
 class BreakingFeedTests(unittest.TestCase):
     def test_only_new_headlines_go_to_claude(self):
         import time as _t
