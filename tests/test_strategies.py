@@ -156,6 +156,28 @@ class NewStrategiesTests(unittest.TestCase):
         self.assertIn("days5", PORTFOLIO)
         self.assertTrue(STRATEGIES["days5"].daily_trend)
 
+    def test_prev_day_rebound(self):
+        from goldbot.engine import NO_PROP_KEYS
+        from goldbot.live_strategy import PORTFOLIO, STRATEGIES
+        from goldbot.strategies.popular import prev_day_rebound
+        # вчера 99.5–100.5 (high/low = close ± 0.5); сегодня рост к 100.4, затем свеча до 100.9 с закрытием 100.2
+        prices = [100.0] * 96 + [100.0] * 20 + [100.4] * 4
+        df = make_df(prices, start="2025-01-06 00:00")
+        i = len(df) - 2
+        df.iloc[i, df.columns.get_loc("open")] = 100.4
+        df.iloc[i, df.columns.get_loc("high")] = 100.9
+        df.iloc[i, df.columns.get_loc("close")] = 100.2
+        df.iloc[i + 1, df.columns.get_loc("open")] = 100.4
+        df.iloc[i + 1, df.columns.get_loc("high")] = 100.9
+        df.iloc[i + 1, df.columns.get_loc("close")] = 100.2
+        sig = prev_day_rebound(df)
+        self.assertEqual(sig[i], -1)                 # дошла до максимума вчера и закрылась ниже — SELL
+        self.assertEqual(int(np.abs(sig).sum()), 1)  # второй такой же свечи сигнала нет: один за день
+        self.assertEqual(int(np.abs(sig[:96]).sum()), 0)
+        self.assertIn("pdl", PORTFOLIO)
+        self.assertFalse(STRATEGIES["pdl"].daily_trend)
+        self.assertIn("pdl", NO_PROP_KEYS)            # на проп-счета не идёт
+
     def test_kama_h4_signal_on_h4_close_only(self):
         from goldbot.live_strategy import PORTFOLIO, STRATEGIES
         from goldbot.strategies.popular import kama_h4

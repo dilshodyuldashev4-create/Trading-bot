@@ -27,6 +27,8 @@ from .market import TF_MINUTES, Provider
 log = logging.getLogger(__name__)
 
 CANDLES = 1000  # свечей на запрос: хватает на EMA200 и на вчерашний день даже на M5
+# стратегии, сигналы которых не идут на проп-счета и в проп-сигналы (повторный вход, отбой от уровней прошлого дня)
+NO_PROP_KEYS = frozenset({"re", "pdl"})
 
 
 @dataclass
@@ -802,8 +804,9 @@ class SignalEngine:
             log.info("signal skipped (%s): %s against breaking news: %s", st.key, "BUY" if d == 1 else "SELL",
                      against_news.get("reason"))
             return None
-        # повторный вход и новости на проп-счетах не проверены — туда не идут
-        prop_skip = await self.prop_news(now) is not None or st.key == "re"
+        # повторный вход и новости на проп-счетах не проверены, отбой от уровней прошлого дня проп-челлендж
+        # замедляет (reports/pdlevels_research.md) — туда не идут
+        prop_skip = await self.prop_news(now) is not None or st.key in NO_PROP_KEYS
         if prop_only and prop_skip:
             log.info("signal skipped (%s): prop only, strong US news soon", st.key)
             return None
