@@ -127,3 +127,51 @@ def backup_db(db_path: str, keep: int = 7, when: datetime | None = None) -> Path
     for p in old[:-keep] if keep > 0 else []:
         p.unlink(missing_ok=True)
     return out
+
+
+TG_FILE_LIMIT = 45 * 1024 * 1024   # бот может прислать файл до 50 МБ — берём с запасом
+# таблицы, без которых не сверить сигналы и сделки с бэктестом (остальное выкидывается, если не влезает)
+TRADE_TABLES = ("signals", "signal_lots", "auto_trades", "prop_trades", "prop_subs", "calendar_events",
+                "trade_accounts", "kv")
+
+
+def _table_rows(con: sqlite3.Connection) -> dict[str, int]:
+    names = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
+    return {n: con.execute(f'SELECT COUNT(*) FROM "{n}"').fetchone()[0] for n in names}
+
+
+def export_db(db_path: str, stem: str, limit: int = TG_FILE_LIMIT) -> tuple[list[tuple[str, bytes]], str]:
+    """Копия базы для отправки в Telegram: сжатая gzip; если больше limit — только таблицы сделок;
+    если и так велика — части по limit (склеить: cat a.001 a.002 > a.db.gz). Возвращает (файлы, пояснение)."""
+    import gzip
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = Path(tmp) / "copy.db"
+        src, dst = sqlite3.connect(db_path), sqlite3.connect(copy)
+        try:
+            src.backup(dst)
+        finally:
+            src.close()
+        try:
+            rows = _table_rows(dst)
+            dst.execute("VACUUM")
+            data = gzip.compress(copy.read_bytes(), 6)
+            note = "вся база"
+            if len(data) > limit:
+                for n in rows:
+                    if n not in TRADE_TABLES:
+                        dst.execute(f'DROP TABLE "{n}"')
+                dst.commit()
+                dst.execute("VACUUM")
+                data = gzip.compress(copy.read_bytes(), 6)
+                note = "только таблицы сигналов и сделок (вся база не влезает в 50 МБ)"
+        finally:
+            dst.close()
+    big = ", ".join(f"{n} {c}" for n, c in sorted(rows.items(), key=lambda x: -x[1])[:6])
+    note += f". Строк: {big}"
+    name = f"{stem}.db.gz"
+    if len(data) <= limit:
+        return [(name, data)], note
+    parts = [data[i:i + limit] for i in range(0, len(data), limit)]
+    return [(f"{name}.{k + 1:03d}", part) for k, part in enumerate(parts)], note + f". Разбито на {len(parts)} части"
+
