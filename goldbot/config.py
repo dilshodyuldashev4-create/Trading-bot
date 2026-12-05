@@ -92,6 +92,10 @@ class Config:
     # потолок множителя лота (согласие × объём × вес стратегии): не больше SIZE_CAP % риска при базовом 1 %
     # (reports/trade_0112_research.md: ×1.5 — худший день −6.7 % вместо −9.1 %, прибыль +675 % вместо +884 %); 0 — без потолка
     size_cap: float = float(os.getenv("SIZE_CAP", "1.5"))
+    # рынок подтвердил направление (reports/profit6_research.md): в ту же сторону открыта сделка в прибыли ≥ CONFIRM_R
+    # её стопа — лот нового сигнала × CONFIRM_SIZE (потолок SIZE_CAP тот же). +823 % против +781 %. 1 — выключить
+    confirm_size: float = float(os.getenv("CONFIRM_SIZE", "1.5"))
+    confirm_r: float = float(os.getenv("CONFIRM_R", "1.0"))
     # повторный вход после выноса стопа (reports/reentry_research.md): стоп, а закрытие M15 в течение REENTRY_BARS
     # свечей вернулось за уровень стопа — сигнал в ту же сторону. 0 — выключить
     reentry_bars: int = int(os.getenv("REENTRY_BARS", "2"))
