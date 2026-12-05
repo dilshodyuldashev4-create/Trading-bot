@@ -194,6 +194,24 @@ class ReconcileTests(unittest.TestCase):
                 self.assertEqual(api.pos[pid]["stopLoss"], 2630.3)   # 20 $ от цены входа у брокера
                 self.assertEqual(await tr.reconcile(2650.0), [])      # всё в порядке — ничего не делаем
 
+                # проп-счёт со стопом шире (PROP_SL_MULT=2): пропавший стоп ставим на 2 стопа сигнала, как при входе
+                tr.prop_sl_mult = 2.0
+                await db.set_prop(1, "2step", "phase1", 10000, "2026-11-16", 10000, 10000)
+                sp = await db.add_signal("fvg_m15", 1, 2650.0, 2630.0, 2710.0)
+                await tr.open_signal(sp, 1, 20.0, 60.0)
+                ppid = next(p for p in api.pos if p != pid)
+                self.assertAlmostEqual(api.pos[ppid]["stopLoss"], 2650.3 - 40)
+                api.pos[ppid]["stopLoss"] = 0
+                ev = await tr.reconcile(2650.0)
+                self.assertEqual([e["kind"] for e in ev], ["sl_fixed"])
+                self.assertAlmostEqual(api.pos[ppid]["stopLoss"], 2610.3)
+                api.pos.pop(ppid)
+                await db.close_signal(sp, "tp")
+                await db.conn.execute("DELETE FROM auto_trades WHERE signal_id=?", (sp,))
+                await db.conn.execute("UPDATE trade_accounts SET prop_plan=NULL")
+                await db.conn.commit()
+                tr.prop_sl_mult = 1.0
+
                 # сигнал закрылся давно, а сделка осталась — закрываем
                 await db.close_signal(s1, "sl")
                 await db.conn.execute("UPDATE signals SET closed_at=? WHERE id=?",

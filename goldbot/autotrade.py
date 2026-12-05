@@ -861,7 +861,8 @@ class AutoTrader:
                             spec = {}
                     d = 1 if "BUY" in str(pos.get("type") or "").upper() else -1
                     op = float(pos.get("openPrice") or 0)
-                    dist = abs(tr["entry"] - tr["sl"])
+                    # стоп как при открытии: на проп-счёте — PROP_SL_MULT стопов сигнала (под него считали лот)
+                    dist = self._prop_dists(acc, abs(tr["entry"] - tr["sl"]), abs(tr["tp"] - tr["entry"]))[0]
                     stop = op if tr.get("part_at") and (not acc.get("prop_plan") or self.prop_partial) else op - d * dist
                     req = {"actionType": "POSITION_MODIFY", "positionId": str(pos.get("id")),
                            "stopLoss": round_price(stop, spec.get("digits"))}
