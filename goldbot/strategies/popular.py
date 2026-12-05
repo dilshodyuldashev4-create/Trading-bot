@@ -91,6 +91,23 @@ def days_breakout(df, n: int = 5):
     return np.where((sig != 0) & (first == 1), sig, 0).astype(np.int8)
 
 
+def prev_day_rebound(df, tol: float = 0.25):
+    """Отбой от максимума / минимума прошлого дня (UTC), первый за день (reports/pdlevels_research.md).
+    SELL: свеча M15 дошла до максимума вчера (high ≥ PDH − tol·ATR14), закрылась ниже него и ниже своего open.
+    BUY: дошла до минимума вчера (low ≤ PDL + tol·ATR14), закрылась выше него и выше open. Без фильтра тренда."""
+    day = df.index.normalize()
+    d = df.resample("1D").agg({"high": "max", "low": "min"}).dropna()
+    hi = d.high.shift().reindex(day).to_numpy()
+    lo = d.low.shift().reindex(day).to_numpy()
+    h, l, c, o = (df[k].to_numpy() for k in ("high", "low", "close", "open"))
+    a = atr(df, 14).to_numpy()
+    sell = (h >= hi - tol * a) & (c < hi) & (c < o)
+    buy = (l <= lo + tol * a) & (c > lo) & (c > o)
+    sig = np.where(sell, -1, np.where(buy, 1, 0))
+    first = pd.Series(sig, index=df.index).ne(0).groupby(day).cumsum().to_numpy()
+    return np.where((sig != 0) & (first == 1), sig, 0).astype(np.int8)
+
+
 def kama(close: np.ndarray, n: int = 10, fast: int = 2, slow: int = 30) -> np.ndarray:
     """Адаптивная скользящая средняя Кауфмана (KAMA): быстрая в тренде, медленная в боковике."""
     c = np.asarray(close, dtype=float)
