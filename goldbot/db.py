@@ -201,6 +201,11 @@ class DB:
         for c, typ in (("prop_only", "INTEGER NOT NULL DEFAULT 0"), ("size", "REAL NOT NULL DEFAULT 1")):
             if c not in scols:
                 await self.conn.execute(f"ALTER TABLE signals ADD COLUMN {c} {typ}")
+        cur = await self.conn.execute("PRAGMA table_info(usdt_orders)")
+        ucols = [r[1] for r in await cur.fetchall()]
+        for c, typ in (("cb_invoice", "INTEGER"), ("cb_url", "TEXT")):   # счёт CryptoBot к заявке
+            if c not in ucols:
+                await self.conn.execute(f"ALTER TABLE usdt_orders ADD COLUMN {c} {typ}")
         cur = await self.conn.execute("PRAGMA table_info(signal_lots)")
         lcols = [r[1] for r in await cur.fetchall()]
         # живая карточка: сообщение, его подпись и нажал ли подписчик «Принять»/«Отклонить»
@@ -796,6 +801,10 @@ class DB:
     async def usdt_used_tx(self) -> set[str]:
         cur = await self.conn.execute("SELECT tx_id FROM usdt_orders WHERE tx_id IS NOT NULL")
         return {r[0] for r in await cur.fetchall()}
+
+    async def usdt_set_cryptobot(self, oid: int, invoice_id: int, url: str) -> None:
+        await self.conn.execute("UPDATE usdt_orders SET cb_invoice=?, cb_url=? WHERE id=?", (invoice_id, url, oid))
+        await self.conn.commit()
 
     async def usdt_mark_paid(self, oid: int, tx_id: str, paid_ms: int) -> bool:
         """Заявку — в оплаченные (один раз; один перевод — только на одну заявку). Принимает и
