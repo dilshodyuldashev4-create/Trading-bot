@@ -9,7 +9,7 @@ from importlib import import_module
 DEFAULT = "ru"
 BASE_LANGS = ("en", "ru", "uz")
 # порядок = порядок кнопок выбора языка
-EXTRA_LANGS = ("tr", "kk", "ky", "tg", "ar", "es", "hi", "id")
+EXTRA_LANGS = ("tr", "kk", "ky", "tg", "az", "tk", "ar", "fa", "ur", "hi", "es", "pt", "fr", "de", "id", "vi")
 LOCALES = {code: import_module(f".locales.{code}", __package__) for code in EXTRA_LANGS}
 LANGS = BASE_LANGS + EXTRA_LANGS
 CHOOSE = "\n".join(["🌐 Выберите язык", "🌐 Choose your language", "🌐 Tilni tanlang"]

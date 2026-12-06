@@ -30,7 +30,7 @@ class I18nTests(unittest.TestCase):
 
     def test_unknown_language_falls_back_to_russian(self):
         self.assertEqual(i18n.t(None, "btn_sub"), "💎 Подписка")
-        self.assertEqual(i18n.t("de", "btn_sub"), "💎 Подписка")
+        self.assertEqual(i18n.t("xx", "btn_sub"), "💎 Подписка")
 
     def test_signal_and_impact_translated(self):
         st = STRATEGIES["combo"]
