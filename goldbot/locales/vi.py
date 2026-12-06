@@ -422,3 +422,9 @@ WEBAPP.update({'chart_title': 'Biểu đồ XAUUSD',
  'alerts_label': 'Cảnh báo',
  'alert_del': 'Xóa cảnh báo {price}?'})
 WEBAPP.update({"story_btn": '📲 Chia sẻ lên Story', "story_text": 'Tín hiệu vàng miễn phí 👉 {link}'})
+TEXTS.update({'contest_head': '\n\n🏆 <b>Cuộc thi tháng</b>\nAi mời nhiều bạn nhất trước {date} sẽ nhận ngày giao dịch tự động miễn phí: {prizes} (từ {min} bạn).',
+ 'contest_row': '{place} {name} — {n}',
+ 'contest_none': 'Chưa có ai, hãy là người đầu tiên!',
+ 'contest_you': '\n\n👤 Bạn: hạng <b>{place}</b>, {n} bạn trong tháng.',
+ 'contest_won': '🏆 <b>Bạn đạt hạng {place} trong cuộc thi mời bạn!</b> Số bạn trong tháng: {n}. Cảm ơn!',
+ 'contest_off': 'Hiện không có cuộc thi.'})

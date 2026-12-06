@@ -422,3 +422,9 @@ WEBAPP.update({'chart_title': 'XAUUSD-Chart',
  'alerts_label': 'Alarme',
  'alert_del': 'Alarm {price} löschen?'})
 WEBAPP.update({"story_btn": '📲 In Story teilen', "story_text": 'Kostenlose Gold-Signale 👉 {link}'})
+TEXTS.update({'contest_head': '\n\n🏆 <b>Wettbewerb des Monats</b>\nWer bis {date} die meisten Freunde einlädt, bekommt Gratistage Auto-Trading: {prizes} (ab {min} Freunden).',
+ 'contest_row': '{place} {name} — {n}',
+ 'contest_none': 'Noch niemand, sei der Erste!',
+ 'contest_you': '\n\n👤 Du: Platz <b>{place}</b>, {n} Freunde diesen Monat.',
+ 'contest_won': '🏆 <b>Du hast Platz {place} im Einladungswettbewerb belegt!</b> Freunde diesen Monat: {n}. Danke!',
+ 'contest_off': 'Gerade läuft kein Wettbewerb.'})

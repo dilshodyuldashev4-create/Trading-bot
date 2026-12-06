@@ -422,3 +422,9 @@ WEBAPP.update({'chart_title': 'XAUUSD grafigi',
  'alerts_label': 'Duýduryşlar',
  'alert_del': '{price} duýduryşy pozulsynmy?'})
 WEBAPP.update({"story_btn": '📲 Storide paýlaş', "story_text": 'Mugt altyn signallary 👉 {link}'})
+TEXTS.update({'contest_head': '\n\n🏆 <b>Aýyň bäsleşigi</b>\n{date} çenli iň köp dost çagyran mugt awtosöwda günlerini alýar: {prizes} ({min} dostdan).',
+ 'contest_row': '{place} {name} — {n}',
+ 'contest_none': 'Entek hiç kim ýok — birinji boluň!',
+ 'contest_you': '\n\n👤 Siz: <b>{place}</b>-nji orun, bu aý {n} dost.',
+ 'contest_won': '🏆 <b>Çakylyk bäsleşiginde {place}-nji orny eýelediňiz!</b> Aýdaky dostlar: {n}. Sag boluň!',
+ 'contest_off': 'Häzir bäsleşik geçirilmeýär.'})

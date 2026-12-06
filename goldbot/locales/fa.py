@@ -414,3 +414,9 @@ WEBAPP.update({'chart_title': 'نمودار XAUUSD',
  'alerts_label': 'هشدارها',
  'alert_del': 'هشدار {price} حذف شود؟'})
 WEBAPP.update({"story_btn": '📲 اشتراک در استوری', "story_text": 'سیگنال رایگان طلا 👉 {link}'})
+TEXTS.update({'contest_head': '\n\n🏆 <b>مسابقه ماه</b>\nهر کس تا {date} بیشترین دوست را دعوت کند، روزهای رایگان معامله خودکار می\u200cگیرد: {prizes} (از {min} دوست).',
+ 'contest_row': '{place} {name} — {n}',
+ 'contest_none': 'هنوز کسی نیست — اولین نفر باشید!',
+ 'contest_you': '\n\n👤 شما: رتبه <b>{place}</b>، {n} دوست در این ماه.',
+ 'contest_won': '🏆 <b>شما در مسابقه دعوت رتبه {place} را گرفتید!</b> دوستان این ماه: {n}. سپاس!',
+ 'contest_off': 'اکنون مسابقه\u200cای برگزار نمی\u200cشود.'})

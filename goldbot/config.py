@@ -254,6 +254,11 @@ class Config:
     cryptobot_testnet: bool = os.getenv("CRYPTOBOT_TESTNET", "0").strip().lower() in ("1", "true", "yes", "on")
     # приглашение друзей: за каждые REF_FRIENDS друзей, которые начали пользоваться ботом, — REF_DAYS дней
     # автоторговли бесплатно; когда приглашённый друг впервые оплатит автоторговлю — ещё REF_PAID_DAYS дней (0 — выкл.)
+    # конкурс приглашений: кто привёл больше всех друзей за календарный месяц (UTC), получает дни автоторговли —
+    # CONTEST_PRIZES за 1, 2, 3… место через запятую (пусто или 0 — конкурса нет), не меньше CONTEST_MIN друзей
+    contest_prizes: tuple[int, ...] = tuple(int(x) for x in os.getenv("CONTEST_PRIZES", "30,15,7").replace(" ", "").split(",")
+                                            if x.isdigit() and int(x) > 0)
+    contest_min: int = int(os.getenv("CONTEST_MIN", "3"))
     ref_friends: int = int(os.getenv("REF_FRIENDS", "5"))
     ref_days: int = int(os.getenv("REF_DAYS", "7"))
     ref_paid_days: int = int(os.getenv("REF_PAID_DAYS", "15"))

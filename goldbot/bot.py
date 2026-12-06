@@ -602,9 +602,82 @@ class App:
         bonus = await self.db.bonus_days(uid)
         if bonus:
             text += t(lang, "ref_bonus", days=bonus)
+        text += await self.contest_text(uid, lang)
         btn = await self.share_button(uid, lang, t(lang, "ref_share_text"), "btn_invite_share")
         await self.bot.send_message(chat_id, text, disable_web_page_preview=True,
                                     reply_markup=InlineKeyboardMarkup(inline_keyboard=[[btn]]) if btn else None)
+
+    # ── конкурс приглашений месяца ───────────────────────────────────────────
+    @staticmethod
+    def month_bounds(now: datetime | None = None, back: int = 0) -> tuple[datetime, datetime]:
+        """Начало и конец календарного месяца UTC (back=1 — прошлый месяц)."""
+        now = now or datetime.now(timezone.utc)
+        y, m = now.year, now.month - back
+        while m < 1:
+            y, m = y - 1, m + 12
+        start = datetime(y, m, 1, tzinfo=timezone.utc)
+        end = datetime(y + (m == 12), m % 12 + 1, 1, tzinfo=timezone.utc)
+        return start, end
+
+    async def contest_text(self, uid: int, lang: str, now: datetime | None = None) -> str:
+        """Блок «🏆 Конкурс месяца»: призы, топ-5 и место подписчика. Пусто, если конкурс выключен."""
+        prizes = config.contest_prizes
+        if not prizes:
+            return ""
+        start, end = self.month_bounds(now)
+        top = await self.db.top_referrers_between(start.isoformat(), end.isoformat(), 500)
+        medals = ("🥇", "🥈", "🥉")
+        prize_line = ", ".join(f"{medals[i] if i < 3 else f'{i + 1}.'} {d}" for i, d in enumerate(prizes))
+        text = t(lang, "contest_head", prizes=prize_line, min=config.contest_min,
+                 date=self.fmt_dt(end).split(" ")[0] if hasattr(self, "fmt_dt") else end.date().isoformat())
+        rows = [t(lang, "contest_row", place=medals[i] if i < 3 else f"{i + 1}.",
+                  name=html.escape((r.get("first_name") or t(lang, "trader"))[:16]), n=r["friends"])
+                for i, r in enumerate(top[:5])]
+        text += "\n" + ("\n".join(rows) if rows else t(lang, "contest_none"))
+        mine = next(((i, r) for i, r in enumerate(top) if r["id"] == uid), None)
+        if mine:
+            text += t(lang, "contest_you", place=mine[0] + 1, n=mine[1]["friends"])
+        return text
+
+    async def contest_award(self, now: datetime | None = None) -> int:
+        """В начале месяца — награды победителям прошлого месяца (один раз). Возвращает число награждённых."""
+        prizes = config.contest_prizes
+        if not prizes:
+            return 0
+        start, end = self.month_bounds(now, back=1)
+        key = f"contest_done:{start:%Y-%m}"
+        if await self.db.get_kv(key):
+            return 0
+        await self.db.set_kv(key, "1")
+        if not await self.db.get_kv("contest_since"):   # первый запуск: прошлый месяц конкурс не объявлялся
+            await self.db.set_kv("contest_since", f"{end:%Y-%m}")
+            return 0
+        top = await self.db.top_referrers_between(start.isoformat(), end.isoformat(), len(prizes))
+        won = 0
+        lines = []
+        for i, r in enumerate(top):
+            if r["friends"] < config.contest_min:
+                break
+            lang = await self.lang_of(r["id"])
+            line = await self.ref_grant(r["id"], prizes[i])
+            text = t(lang, "contest_won", place=i + 1, n=r["friends"]) + "\n\n" + line
+            await self._send(r["id"], lambda uid=r["id"], text=text: self.bot.send_message(uid, text))
+            lines.append(f"{i + 1}. {html.escape(r.get('first_name') or '—')} (id {r['id']}) — {r['friends']} друзей, +{prizes[i]} дн.")
+            won += 1
+        log.info("contest %s: %s winners", f"{start:%Y-%m}", won)
+        if lines:
+            for a in config.admin_ids:
+                await self._send(a, lambda a=a: self.bot.send_message(
+                    a, f"🏆 <b>Конкурс приглашений {start:%m.%Y}</b> — награды выданы:\n" + "\n".join(lines)))
+        return won
+
+    async def contest_loop(self) -> None:
+        while True:
+            try:
+                await self.contest_award()
+            except Exception:  # noqa: BLE001
+                log.exception("contest award")
+            await asyncio.sleep(3600)
 
     async def ref_grant(self, uid: int, days: int) -> str:
         """Бесплатные дни автоторговли пригласившему: есть подключённые счета — продлеваем их,
@@ -2947,6 +3020,12 @@ class App:
                 ("⏸ Торговля во время новостей <b>выключена</b>: за {0} мин до важной новости США сигналы на паузе, "
                  "открытые сделки закрываются.\nВключить: /newstrade on").format(config.news_pause_min))
 
+        @r.message(Command("top"))
+        async def contest_cmd(m: Message):
+            lang = await self.lang_of(m.from_user.id)
+            text = await self.contest_text(m.from_user.id, lang)
+            await m.answer(text.strip() or t(lang, "contest_off"))
+
         @r.message(Command("refs"))
         async def refs_cmd(m: Message):
             """Админ: кто больше всех пригласил друзей."""
@@ -3978,6 +4057,7 @@ class App:
             asyncio.create_task(self.release_offer_on_start()),
             asyncio.create_task(self.video_check_loop()),
             asyncio.create_task(self.price_alert_loop()),
+            asyncio.create_task(self.contest_loop()),
         ]
         if self.webapp:
             tasks.append(asyncio.create_task(self.webapp.loop()))

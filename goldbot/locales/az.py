@@ -422,3 +422,9 @@ WEBAPP.update({'chart_title': 'XAUUSD qrafiki',
  'alerts_label': 'Xəbərdarlıqlar',
  'alert_del': '{price} xəbərdarlığı silinsin?'})
 WEBAPP.update({"story_btn": '📲 Storidə paylaş', "story_text": 'Pulsuz qızıl siqnalları 👉 {link}'})
+TEXTS.update({'contest_head': '\n\n🏆 <b>Ayın müsabiqəsi</b>\n{date} tarixinədək ən çox dost dəvət edən pulsuz avtoticarət günləri qazanır: {prizes} ({min} dostdan).',
+ 'contest_row': '{place} {name} — {n}',
+ 'contest_none': 'Hələ heç kim yoxdur — birinci olun!',
+ 'contest_you': '\n\n👤 Siz: <b>{place}</b>-ci yer, bu ay {n} dost.',
+ 'contest_won': '🏆 <b>Dəvət müsabiqəsində {place}-ci yeri tutdunuz!</b> Ay ərzində dostlar: {n}. Təşəkkürlər!',
+ 'contest_off': 'Hazırda müsabiqə keçirilmir.'})
