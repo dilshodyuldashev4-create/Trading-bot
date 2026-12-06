@@ -1178,15 +1178,22 @@ class App:
             await self._stars_invoice(chat_id, lang, acc)
         else:   # оплата только в USDT TRC20, Stars больше не продаём
             disc = await self.ref_discount(chat_id)
-            offer = t(lang, "usdt_offer", price=usdt.fmt_usdt(usdt.to_units(await self.usdt_price_for(chat_id))),
-                      days=config.usdt_days)
+            onetap = self.onetap_on()
+            offer = t(lang, "usdt_offer_onetap" if onetap else "usdt_offer",
+                      price=usdt.fmt_usdt(usdt.to_units(await self.usdt_price_for(chat_id))), days=config.usdt_days)
             if disc:
                 offer += t(lang, "usdt_ref_discount", pct=f"{disc:g}", friends=config.ref_discount_friends,
                            full=usdt.fmt_usdt(usdt.to_units(self.usdt_price())))
             await self.bot.send_message(
                 chat_id, offer,
                 reply_markup=InlineKeyboardMarkup(inline_keyboard=[[_btn(
-                    t(lang, "btn_usdt"), f"usdt:acc:{acc['id']}" if acc else "usdt:new")]]))
+                    t(lang, "usdt_btn_onetap" if onetap else "btn_usdt"),
+                    f"usdt:acc:{acc['id']}" if acc else "usdt:new")]]))
+
+    @staticmethod
+    def onetap_on() -> bool:
+        """Включена оплата в одно касание (xRocket или CryptoBot) — в текстах не говорим про TRC20 и адрес."""
+        return bool(config.xrocket_token or config.cryptobot_token)
 
     async def _stars_invoice(self, chat_id: int, lang: str, acc: dict | None = None) -> None:
         days, stars, _ = self.at_plan()
@@ -1481,7 +1488,7 @@ class App:
 
     def price_line(self, lang: str) -> str:
         if config.usdt_wallet:
-            return t(lang, "at_price_usdt", price=usdt.fmt_usdt(usdt.to_units(self.usdt_price())), days=config.usdt_days)
+            return t(lang, "usdt_price_onetap" if self.onetap_on() else "at_price_usdt", price=usdt.fmt_usdt(usdt.to_units(self.usdt_price())), days=config.usdt_days)
         days, stars, month_stars = self.at_plan()
         text = t(lang, "at_price", usd=fmt_money(config.autotrade_month_usd), month_stars=fmt_money(month_stars))
         if days < 30:   # в один счёт Telegram месяц не помещается — платят частями
