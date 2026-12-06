@@ -2021,6 +2021,27 @@ CB_TEXTS: dict[str, dict[str, str]] = {
 for _lang, _texts in CB_TEXTS.items():
     TEXTS[_lang].update(_texts)
 
+# оплата через @xRocket (goldbot/xrocket.py)
+XR_TEXTS: dict[str, dict[str, str]] = {
+    "ru": {"usdt_xr_btn": "🚀 Оплатить в xRocket — 1 касание",
+           "usdt_xr_hint": "⚡️ <b>Быстрее всего — кнопка «Оплатить в xRocket» ниже:</b> оплата прямо в Telegram, "
+                           "без копирования адреса. Автоторговля включится сама через 1–2 минуты.\n\nИли переводом на адрес:\n\n",
+           "usdt_pay_hint": "⚡️ <b>Быстрее всего — кнопка оплаты ниже:</b> оплата прямо в Telegram, "
+                            "без копирования адреса. Автоторговля включится сама через 1–2 минуты.\n\nИли переводом на адрес:\n\n"},
+    "en": {"usdt_xr_btn": "🚀 Pay in xRocket — 1 tap",
+           "usdt_xr_hint": "⚡️ <b>Fastest: the «Pay in xRocket» button below</b> pays right inside Telegram, "
+                           "no address to copy. Auto trading turns on by itself in 1–2 minutes.\n\nOr transfer to the address:\n\n",
+           "usdt_pay_hint": "⚡️ <b>Fastest: a pay button below</b> pays right inside Telegram, "
+                            "no address to copy. Auto trading turns on by itself in 1–2 minutes.\n\nOr transfer to the address:\n\n"},
+    "uz": {"usdt_xr_btn": "🚀 xRocket orqali toʻlash — 1 bosish",
+           "usdt_xr_hint": "⚡️ <b>Eng tezi — pastdagi «xRocket orqali toʻlash» tugmasi:</b> toʻlov toʻgʻridan-toʻgʻri Telegramda, "
+                           "manzilni nusxalash shart emas. Avtosavdo 1–2 daqiqada oʻzi yoqiladi.\n\nYoki manzilga oʻtkazma:\n\n",
+           "usdt_pay_hint": "⚡️ <b>Eng tezi — pastdagi toʻlov tugmasi:</b> toʻlov toʻgʻridan-toʻgʻri Telegramda, "
+                            "manzilni nusxalash shart emas. Avtosavdo 1–2 daqiqada oʻzi yoqiladi.\n\nYoki manzilga oʻtkazma:\n\n"},
+}
+for _lang, _texts in XR_TEXTS.items():
+    TEXTS[_lang].update(_texts)
+
 # новые языки: свой перевод поверх языка-запаски (ru или en), чтобы у каждого языка были все ключи
 for _code, _mod in LOCALES.items():
     TEXTS[_code] = {**TEXTS[_mod.FALLBACK], **_mod.TEXTS}
