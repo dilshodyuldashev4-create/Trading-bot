@@ -178,6 +178,33 @@ class NewStrategiesTests(unittest.TestCase):
         self.assertFalse(STRATEGIES["pdl"].daily_trend)
         self.assertIn("pdl", NO_PROP_KEYS)            # на проп-счета не идёт
 
+    def test_double_fvg_h1(self):
+        from goldbot.engine import NO_PROP_KEYS
+        from goldbot.live_strategy import PORTFOLIO, STRATEGIES
+        from goldbot.strategies.ifvg import double_fvg_h1
+        # часы (open, high, low, close): ровно, свинг-лой 99.0, снятие с медвежьим FVG 97.5–98.5,
+        # закрытие выше FVG, бычий FVG 97.8–98.2 → пересечение 97.8–98.2, возврат к 98.2 в 31-м часу
+        hours = [(100, 100.5, 99.5, 100)] * 20 + [
+            (100, 100.3, 99.0, 99.8), (99.8, 100.4, 99.6, 100.2), (100.2, 100.5, 99.7, 100.1),
+            (100.1, 100.4, 99.6, 99.9), (99.9, 100.0, 98.5, 98.6), (98.6, 98.7, 97.0, 97.2),
+            (97.2, 97.5, 96.8, 97.0), (97.0, 97.8, 96.9, 97.7), (97.7, 98.9, 97.6, 98.8),
+            (98.8, 99.5, 98.2, 99.4), (99.4, 99.6, 99.0, 99.2), (99.2, 99.3, 98.0, 98.4)] + [(98.4, 98.8, 98.3, 98.5)] * 4
+        rows = []
+        for o, h, l, c in hours:  # 4 свечи M15 на час: к максимуму, к минимуму, к закрытию, закрытие
+            m = (o + c) / 2
+            rows += [(o, h, min(o, c), m), (m, max(o, c), l, m), (m, max(m, c), min(m, c), c), (c, c, c, c)]
+        idx = pd.date_range("2025-03-10 00:00", periods=len(rows), freq="15min")
+        df = pd.DataFrame(rows, columns=["open", "high", "low", "close"], index=idx).assign(volume=1.0, spread=0.0)
+        sig = double_fvg_h1(df)
+        hit = np.nonzero(sig)[0]
+        self.assertEqual(len(hit), 1)
+        self.assertEqual(sig[hit[0]], 1)                 # BUY
+        self.assertEqual(hit[0] // 4, 31)                # в часе возврата к пересечению FVG
+        self.assertEqual(double_fvg_h1(df.iloc[:31 * 4]).sum(), 0)  # до возврата сигнала нет
+        self.assertIn("fvg2_h1", PORTFOLIO)
+        self.assertFalse(STRATEGIES["fvg2_h1"].daily_trend)
+        self.assertIn("fvg2_h1", NO_PROP_KEYS)           # на проп-счета не идёт
+
     def test_kama_h4_signal_on_h4_close_only(self):
         from goldbot.live_strategy import PORTFOLIO, STRATEGIES
         from goldbot.strategies.popular import kama_h4
