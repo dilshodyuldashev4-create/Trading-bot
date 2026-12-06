@@ -50,3 +50,12 @@ def tp1_move_pips(s: dict) -> float:
     if not s.get("tp1"):
         return 0.0
     return s["direction"] * (s["tp1"] - s["entry"]) / PIP
+
+
+def signal_r(s: dict) -> float | None:
+    """Итог сигнала в R (1R — расстояние от входа до стопа). None — сделка открыта или без цены выхода."""
+    pips = signal_pips(s)
+    risk = abs(s["entry"] - s["sl"]) / PIP
+    if pips is None or risk <= 0:
+        return None
+    return pips / risk

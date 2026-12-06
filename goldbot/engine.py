@@ -189,6 +189,8 @@ class SignalEngine:
         # оценка фона новостей: (данные рынка) → {"bias", "strength", ...} или None; строка в сигнале
         self.on_price: Optional[Callable[..., Awaitable[None]]] = None  # каждая проверка цены (и свечи, если пришли)
         self.news_bias: Optional[Callable[[str], Awaitable[dict | None]]] = None
+        self.ai_brain = None                 # ИИ-мозг (теневой режим): оценивает сигнал, торговлю не меняет
+        self._bg_tasks: set = set()
         self.news_block = False  # True — не давать сигнал против сильного фона
         # за сколько минут до важной новости США закрывать открытые сделки (0 — не закрывать)
         self.news_close_min = 0
@@ -887,7 +889,61 @@ class SignalEngine:
                        prop_only=prop_only, size=size, prop_skip=prop_skip, key=st.key)
         self.busy(f"рассылка сигнала #{sid}")
         await self.on_signal(ns)
+        if self.ai_brain is not None:   # в фоне, чтобы не задерживать сигнал и проверку рынка
+            task = asyncio.create_task(self.ai_review(sid, st, df, d, entry, sl, tp, now))
+            self._bg_tasks.add(task)
+            task.add_done_callback(self._bg_tasks.discard)
         return ns
+
+    async def ai_review(self, sid: int, st: LiveStrategy, df: pd.DataFrame, d: int, entry: float, sl: float,
+                        tp: float, now: pd.Timestamp) -> dict | None:
+        """Теневая оценка сигнала ИИ-мозгом: свечи D1/H4/H1 и сигнального ТФ, тренды, новости, календарь.
+        Результат только пишется в базу (ai_reviews) — на торговлю не влияет."""
+        from .ai_brain import build_context
+        try:
+            frames: dict = {"сигнальный ТФ": df}
+            for label, tf, n in (("D1", "1day", 30), ("H4", "4h", 60), ("H1", "1h", 80)):
+                try:
+                    frames[label] = closed_bars(await self.provider.candles(tf, n), tf, now)
+                except Exception:  # noqa: BLE001 — нет ТФ: ИИ увидит «нет данных»
+                    frames[label] = None
+            trends: dict = {}
+            try:
+                trends["D1"] = await self.daily_trend(now)
+            except Exception:  # noqa: BLE001
+                pass
+            for label in ("H4", "H1"):
+                f = frames.get(label)
+                if f is not None and len(f) >= 50:
+                    from .indicators import ema
+                    trends[label] = 1 if f.close.iloc[-1] > ema(f.close, 50).iloc[-1] else -1
+            news = None
+            if self.news_bias is not None:
+                try:
+                    news = await self.news_bias(await self.market_text(now))   # кэш на час — лишних вызовов нет
+                except Exception:  # noqa: BLE001
+                    news = None
+            try:
+                events = [e for e in await self.db.events_between(
+                    (now - pd.Timedelta(hours=1)).to_pydatetime(), (now + pd.Timedelta(hours=8)).to_pydatetime())
+                    if e.get("impact") in ("High", "Medium")]
+            except Exception:  # noqa: BLE001
+                events = []
+            sig = {"strategy": st.key, "tf": st.timeframe, "direction": d, "entry": entry, "sl": sl, "tp": tp}
+            ctx = build_context(sig, frames, {k: v for k, v in trends.items() if v}, news, events, now)
+            res = await self.ai_brain.review(ctx)
+            if not res:
+                log.info("ai brain: no review for signal #%s", sid)
+                return None
+            details = " | ".join(f"{k}: {res.get(k, '')}" for k in ("trend", "levels", "news", "risk"))
+            await self.db.add_ai_review(sid, res["decision"], res.get("confidence", 0), res.get("reason", ""),
+                                        details, self.ai_brain.model, res.get("tokens_in", 0),
+                                        res.get("tokens_out", 0))
+            log.info("ai brain #%s: %s (%s%%) — %s", sid, res["decision"], res.get("confidence"), res.get("reason"))
+            return res
+        except Exception:  # noqa: BLE001 — теневая оценка никогда не мешает торговле
+            log.exception("ai brain review #%s", sid)
+            return None
 
     def enable_reentry(self, bars: int) -> None:
         """Включить повторный вход после выноса стопа (только в портфеле стратегий)."""
