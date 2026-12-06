@@ -31,6 +31,7 @@ from urllib.parse import urlencode
 
 from . import changelog, chart_vision, econ_calendar, news_alerts
 from . import price_alerts as pa
+from . import site
 from . import usdt
 from . import cryptobot as cb
 from . import xrocket as xr
@@ -671,6 +672,42 @@ class App:
                 await self._send(a, lambda a=a: self.bot.send_message(
                     a, f"🏆 <b>Конкурс приглашений {start:%m.%Y}</b> — награды выданы:\n" + "\n".join(lines)))
         return won
+
+    # ── страницы с результатами на telegra.ph (goldbot/site.py) ───────────────
+    async def site_update(self) -> dict[str, str]:
+        """Создаёт или обновляет страницы ru/en/uz. Возвращает язык → адрес. Новые адреса — админам."""
+        bot = await self.bot_username()
+        if not bot:
+            return {}
+        link = f"https://t.me/{bot}?start=site"
+        tg = site.Telegraph(await self.db.get_kv("site_token") or "")
+        if not tg.token:
+            await self.db.set_kv("site_token", await tg.create_account("XAUUSD Gold", link))
+        rows = await self.db.last_signals(5000)
+        urls, new = {}, []
+        for lang in site.LANGS:
+            path = await self.db.get_kv(f"site_path:{lang}") or None
+            res = await tg.save(path, site.L[lang]["title"], site.content(rows, lang, bot), "XAUUSD Gold", link)
+            if not path:
+                await self.db.set_kv(f"site_path:{lang}", res["path"])
+                new.append(f"{lang}: {res['url']}")
+            urls[lang] = res["url"]
+        if new:
+            log.info("site pages created: %s", new)
+            for a in config.admin_ids:
+                await self._send(a, lambda a=a: self.bot.send_message(
+                    a, "🌐 <b>Страницы с результатами созданы</b> (обновляются сами):\n" + "\n".join(new),
+                    disable_web_page_preview=True))
+        return urls
+
+    async def site_loop(self) -> None:
+        await asyncio.sleep(120)
+        while config.site_every_h > 0:
+            try:
+                await self.site_update()
+            except Exception as e:  # noqa: BLE001
+                log.warning("site update: %s", e)
+            await asyncio.sleep(config.site_every_h * 3600)
 
     async def contest_loop(self) -> None:
         while True:
@@ -3077,6 +3114,18 @@ class App:
                 ("⏸ Торговля во время новостей <b>выключена</b>: за {0} мин до важной новости США сигналы на паузе, "
                  "открытые сделки закрываются.\nВключить: /newstrade on").format(config.news_pause_min))
 
+        @r.message(Command("site"))
+        async def site_cmd(m: Message):
+            if not self.is_admin(m.from_user.id):
+                return
+            try:
+                urls = await self.site_update()
+            except Exception as e:  # noqa: BLE001
+                await m.answer(f"⚠️ Не удалось обновить страницы: {html.escape(str(e))}")
+                return
+            await m.answer("🌐 <b>Страницы с результатами</b> (обновлены сейчас):\n"
+                           + "\n".join(f"{k}: {v}" for k, v in urls.items()), disable_web_page_preview=True)
+
         @r.message(Command("top"))
         async def contest_cmd(m: Message):
             lang = await self.lang_of(m.from_user.id)
@@ -4115,6 +4164,7 @@ class App:
             asyncio.create_task(self.video_check_loop()),
             asyncio.create_task(self.price_alert_loop()),
             asyncio.create_task(self.contest_loop()),
+            asyncio.create_task(self.site_loop()),
         ]
         if self.webapp:
             tasks.append(asyncio.create_task(self.webapp.loop()))

@@ -262,6 +262,8 @@ class Config:
     contest_prizes: tuple[int, ...] = tuple(int(x) for x in os.getenv("CONTEST_PRIZES", "30,15,7").replace(" ", "").split(",")
                                             if x.isdigit() and int(x) > 0)
     contest_min: int = int(os.getenv("CONTEST_MIN", "3"))
+    # публичные страницы с результатами на telegra.ph (goldbot/site.py): обновлять раз в SITE_EVERY_H часов, 0 — выкл.
+    site_every_h: float = float(os.getenv("SITE_EVERY_H", "6") or 0)
     ref_friends: int = int(os.getenv("REF_FRIENDS", "5"))
     ref_days: int = int(os.getenv("REF_DAYS", "7"))
     ref_paid_days: int = int(os.getenv("REF_PAID_DAYS", "15"))
