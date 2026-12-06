@@ -1274,24 +1274,26 @@ class App:
     # ── оплата USDT TRC20 (goldbot/usdt.py) ───────────────────────────────────
     def usdt_order_kb(self, lang: str, oid: int, cb_url: str | None = None,
                       xr_url: str | None = None) -> InlineKeyboardMarkup:
-        fees = usdt.parse_fees(config.usdt_fees)
-        ex = [_btn(name, f"usdt:fee:{oid}:{i}") for i, (name, _) in enumerate(fees)]
         top = [[InlineKeyboardButton(text=t(lang, key), url=url)]
                for key, url in (("usdt_cb_btn", cb_url), ("usdt_xr_btn", xr_url)) if url]
-        return InlineKeyboardMarkup(inline_keyboard=top + [ex[i:i + 3] for i in range(0, len(ex), 3)] + [
+        rows = []
+        if not top:   # счёта в одно касание нет — оплата переводом USDT TRC20: кнопки бирж с комиссией
+            fees = usdt.parse_fees(config.usdt_fees)
+            ex = [_btn(name, f"usdt:fee:{oid}:{i}") for i, (name, _) in enumerate(fees)]
+            rows = [ex[i:i + 3] for i in range(0, len(ex), 3)]
+        return InlineKeyboardMarkup(inline_keyboard=top + rows + [
             [_btn(t(lang, "btn_usdt_check"), f"usdt:chk:{oid}")],
             [_btn(t(lang, "btn_usdt_cancel"), f"usdt:cancel:{oid}")]])
 
-    def usdt_order_text(self, lang: str, o: dict) -> str:
-        text = t(lang, "usdt_order", amount=usdt.fmt_usdt(o["amount"]), wallet=html.escape(config.usdt_wallet),
-                 until=self.fmt_dt(datetime.fromtimestamp(o["expires_ms"] / 1000, timezone.utc)), days=o["days"],
-                 tol=f"{config.usdt_tolerance:g}")
-        cb_on, xr_on = bool(o.get("cb_url")), bool(o.get("xr_url"))
-        if cb_on and xr_on:
-            return t(lang, "usdt_pay_hint") + text
-        if cb_on or xr_on:
-            return t(lang, "usdt_cb_hint" if cb_on else "usdt_xr_hint") + text
-        return text
+    def usdt_order_text(self, lang: str, o: dict, price: float | None = None) -> str:
+        """Текст заявки. Есть счёт в одно касание (xRocket/CryptoBot) — только он, без адреса TRC20 и бирж
+        (перевод на адрес по этой заявке бот всё равно засчитает); нет — оплата переводом USDT TRC20."""
+        until = self.fmt_dt(datetime.fromtimestamp(o["expires_ms"] / 1000, timezone.utc))
+        if o.get("cb_url") or o.get("xr_url"):
+            amount = f"{price:g}" if price else usdt.fmt_usdt(o["amount"])
+            return t(lang, "usdt_onetap_order", days=o["days"], amount=amount, until=until)
+        return t(lang, "usdt_order", amount=usdt.fmt_usdt(o["amount"]), wallet=html.escape(config.usdt_wallet),
+                 until=until, days=o["days"], tol=f"{config.usdt_tolerance:g}")
 
     async def pay_invoices(self, o: dict, uid: int) -> dict:
         """Счета в одно касание (CryptoBot, xRocket — какие настроены) к заявке USDT."""
@@ -1333,7 +1335,7 @@ class App:
         for o in pending:
             if o["user_id"] == uid and o["account_id"] == aid:
                 o = await self.pay_invoices(o, uid)
-                await self.bot.send_message(chat_id, self.usdt_order_text(lang, o), reply_markup=self.usdt_order_kb(
+                await self.bot.send_message(chat_id, self.usdt_order_text(lang, o, await self.usdt_price_for(uid)), reply_markup=self.usdt_order_kb(
                     lang, o["id"], o.get("cb_url"), o.get("xr_url")))
                 return
         busy = await self.db.usdt_busy_amounts(int(time.time() * 1000) - USDT_LATE_MS)   # +6 ч после срока
@@ -1346,7 +1348,7 @@ class App:
                                         now_ms + config.usdt_order_min * 60_000)
         o = await self.pay_invoices(await self.db.usdt_get(oid), uid)
         log.info("usdt order %s: user %s, %s USDT, account %s", oid, uid, usdt.fmt_usdt(amount), aid)
-        await self.bot.send_message(chat_id, self.usdt_order_text(lang, o),
+        await self.bot.send_message(chat_id, self.usdt_order_text(lang, o, await self.usdt_price_for(uid)),
                                     reply_markup=self.usdt_order_kb(lang, oid, o.get("cb_url"), o.get("xr_url")))
 
     async def usdt_check(self) -> int:
