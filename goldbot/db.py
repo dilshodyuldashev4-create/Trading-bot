@@ -145,6 +145,17 @@ CREATE TABLE IF NOT EXISTS price_alerts (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS price_alerts_user ON price_alerts(user_id);
+CREATE TABLE IF NOT EXISTS ai_reviews (
+    signal_id INTEGER PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    decision TEXT NOT NULL,
+    confidence INTEGER NOT NULL DEFAULT 0,
+    reason TEXT,
+    details TEXT,
+    model TEXT,
+    tokens_in INTEGER NOT NULL DEFAULT 0,
+    tokens_out INTEGER NOT NULL DEFAULT 0
+);
 """
 
 
@@ -465,6 +476,22 @@ class DB:
     async def declined_users(self, sid: int) -> set[int]:
         cur = await self.conn.execute("SELECT user_id FROM signal_lots WHERE signal_id=? AND declined=1", (sid,))
         return {r[0] for r in await cur.fetchall()}
+
+    # ── ИИ-мозг (теневой режим) ─────────────────────────────────────────────
+    async def add_ai_review(self, sid: int, decision: str, confidence: int, reason: str, details: str,
+                            model: str, tokens_in: int = 0, tokens_out: int = 0) -> None:
+        await self.conn.execute(
+            "INSERT OR REPLACE INTO ai_reviews (signal_id, created_at, decision, confidence, reason, details, model, "
+            "tokens_in, tokens_out) VALUES (?,?,?,?,?,?,?,?,?)",
+            (sid, _iso(now()), decision, int(confidence), reason, details, model, int(tokens_in), int(tokens_out)))
+        await self.conn.commit()
+
+    async def ai_review_rows(self) -> list[dict]:
+        """Сигналы с оценкой ИИ, от новых к старым: поля signals + decision, confidence, reason, tokens."""
+        cur = await self.conn.execute(
+            "SELECT s.*, a.decision, a.confidence, a.reason, a.tokens_in, a.tokens_out "
+            "FROM ai_reviews a JOIN signals s ON s.id=a.signal_id ORDER BY s.id DESC")
+        return [dict(r) for r in await cur.fetchall()]
 
     async def get_signal(self, sid: int) -> dict | None:
         cur = await self.conn.execute("SELECT * FROM signals WHERE id=?", (sid,))

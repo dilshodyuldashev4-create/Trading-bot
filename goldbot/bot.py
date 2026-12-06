@@ -48,8 +48,9 @@ from .i18n import CHOOSE, LANG_BUTTONS, LANGS, norm, t, variants
 from .data import PIP
 from .lots import fmt_usd, lot_for, money, parse_capital
 from .market import Failover, make_provider
+from .ai_brain import AIBrain, report as ai_brain_report
 from .news import NewsService
-from .results import WIN, move_pips, part_pips, signal_pips, tp1_move_pips
+from .results import WIN, move_pips, part_pips, signal_pips, signal_r, tp1_move_pips
 from .health import TG_FILE_LIMIT, AlertHandler, Watch, backup_db, export_db, market_stalled, stall_reason
 
 log = logging.getLogger(__name__)
@@ -442,6 +443,8 @@ class App:
         self.engine.news_pause_min = config.news_pause_min
         self.engine.news_pause_impact = config.news_pause_impact
         self.engine.news_bias = self.news.bias       # строка о фоне новостей в сигнале
+        if config.ai_brain:   # ИИ-мозг в теневом режиме: только оценивает сигналы, торговлю не меняет
+            self.engine.ai_brain = AIBrain(config.ai_brain_model)
         self.engine.news_close_min = config.news_close_min
         self.engine.on_news_close = self.broadcast_news_close
         self.engine.news_block = config.news_filter  # блокировать сигнал против сильного фона
@@ -2848,6 +2851,7 @@ class App:
                                        "/usdt — заявки на оплату USDT, /usdtok &lt;номер&gt; — подтвердить вручную\n"
                                        "/refs — кто больше всех пригласил друзей\n"
                                        "/exportdb — свежая копия базы файлом\n"
+                                       "/aibrain — ИИ-мозг: что ИИ взял бы и что пропустил бы (теневой режим)\n"
                                        "/feed — откуда сейчас берутся цены (брокер или запасной источник)\n"
                                        "/channel — Telegram-канал: подключение, язык постов, тестовый пост")
             await c.answer()
@@ -3113,6 +3117,20 @@ class App:
                 if on else
                 ("⏸ Торговля во время новостей <b>выключена</b>: за {0} мин до важной новости США сигналы на паузе, "
                  "открытые сделки закрываются.\nВключить: /newstrade on").format(config.news_pause_min))
+
+        @r.message(Command("aibrain"))
+        async def aibrain_cmd(m: Message):
+            """Админу: итоги ИИ-мозга в теневом режиме — сигналы, которые ИИ взял бы, против пропущенных."""
+            if not self.is_admin(m.from_user.id):
+                return
+            rows = await self.db.ai_review_rows()
+            text = ai_brain_report(rows, signal_r)
+            tin = sum(r.get("tokens_in") or 0 for r in rows)
+            tout = sum(r.get("tokens_out") or 0 for r in rows)
+            state = "включён" if self.engine.ai_brain is not None else "выключен (AI_BRAIN=0)"
+            text += (f"\n\nИИ-мозг {state}, модель {html.escape(config.ai_brain_model)}. "
+                     f"Потрачено токенов: {tin:,} на входе и {tout:,} на выходе.".replace(",", " "))
+            await m.answer(text[:4000])
 
         @r.message(Command("site"))
         async def site_cmd(m: Message):

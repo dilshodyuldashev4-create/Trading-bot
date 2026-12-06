@@ -189,6 +189,10 @@ class Config:
 
     # новости
     anthropic_model: str = os.getenv("ANTHROPIC_MODEL", "claude-opus-5-5")
+    # ИИ-мозг в теневом режиме: Claude оценивает каждый сигнал («взял бы»/«пропустил бы»), торговлю не меняет;
+    # итоги — /aibrain у админа. AI_BRAIN=0 — выключить. AI_BRAIN_MODEL — модель (пусто — ANTHROPIC_MODEL)
+    ai_brain: bool = os.getenv("AI_BRAIN", "1") not in ("0", "false", "no", "")
+    ai_brain_model: str = os.getenv("AI_BRAIN_MODEL", "").strip() or os.getenv("ANTHROPIC_MODEL", "claude-opus-5-5")
     # разбор графика по скриншоту (Claude): сколько разборов в день бесплатно у подписчика (админам без лимита);
     # 0 — выключить
     chart_ai_daily: int = int(os.getenv("CHART_AI_DAILY", "3"))
