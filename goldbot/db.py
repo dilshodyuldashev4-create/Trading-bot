@@ -204,7 +204,7 @@ class DB:
         cur = await self.conn.execute("PRAGMA table_info(usdt_orders)")
         ucols = [r[1] for r in await cur.fetchall()]
         for c, typ in (("cb_invoice", "INTEGER"), ("cb_url", "TEXT"),     # счёт CryptoBot к заявке
-                       ("xr_invoice", "INTEGER"), ("xr_url", "TEXT")):    # счёт xRocket к заявке
+                       ("xr_invoice", "TEXT"), ("xr_url", "TEXT")):       # счёт xRocket к заявке (id — строка)
             if c not in ucols:
                 await self.conn.execute(f"ALTER TABLE usdt_orders ADD COLUMN {c} {typ}")
         cur = await self.conn.execute("PRAGMA table_info(signal_lots)")
@@ -807,7 +807,7 @@ class DB:
         await self.conn.execute("UPDATE usdt_orders SET cb_invoice=?, cb_url=? WHERE id=?", (invoice_id, url, oid))
         await self.conn.commit()
 
-    async def usdt_set_xrocket(self, oid: int, invoice_id: int, url: str) -> None:
+    async def usdt_set_xrocket(self, oid: int, invoice_id: str, url: str) -> None:
         await self.conn.execute("UPDATE usdt_orders SET xr_invoice=?, xr_url=? WHERE id=?", (invoice_id, url, oid))
         await self.conn.commit()
 
