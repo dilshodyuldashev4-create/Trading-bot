@@ -24,6 +24,7 @@ from urllib.parse import parse_qsl
 from aiohttp import ClientSession, ClientTimeout, web
 from aiogram.types import LabeledPrice, MenuButtonWebApp, WebAppInfo
 
+from . import price_alerts as pa
 from . import prop as pr
 from . import prop_signals as ps
 from .config import config
@@ -192,6 +193,19 @@ def account_payload(acc: dict, cap: float, is_admin: bool, stage_name, lang: str
     return out
 
 
+def candles_payload(df, tf: str = "15min", limit: int = 300) -> list[list[float]]:
+    """Свечи для графика: [[unix-время начала, open, high, low, close], ...], старые → новые."""
+    if df is None or len(df) == 0:
+        return []
+    if tf == "1h":
+        df = df.resample("1h", label="left", closed="left").agg(
+            {"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
+    df = df.tail(limit)
+    ts = (df.index.as_unit("s").asi8 if hasattr(df.index, "as_unit") else df.index.asi8 // 10**9)
+    return [[int(t), round(float(o), 2), round(float(h), 2), round(float(lo), 2), round(float(c), 2)]
+            for t, o, h, lo, c in zip(ts, df.open, df.high, df.low, df.close)]
+
+
 # ── сервер ──────────────────────────────────────────────────────────────────
 class WebApp:
     def __init__(self, app: "App") -> None:
@@ -199,6 +213,7 @@ class WebApp:
         self.url: str | None = config.webapp_url or None
         self._runner: web.AppRunner | None = None
         self._button_url: str | None = None
+        self._candles: tuple[float, object] = (0.0, None)   # (time.monotonic(), DataFrame M15) — кэш на минуту
 
     # авторизация: каждый запрос несёт initData в заголовке X-Init-Data
     async def _auth(self, request: web.Request) -> tuple[int, dict]:
@@ -277,6 +292,18 @@ class WebApp:
             "video": course(lang),
         }
 
+    async def candles_m15(self):
+        """Закрытые свечи M15: из памяти движка сигналов, иначе у источника цен (кэш на минуту)."""
+        at, df = self._candles
+        if df is not None and time.monotonic() - at < 60:
+            return df
+        eng = self.app.engine
+        df = getattr(eng, "dfs", {}).get("15min")
+        if df is None or len(df) < 50:
+            df = await asyncio.wait_for(eng.provider.candles("15min", 400), 20)
+        self._candles = (time.monotonic(), df)
+        return df
+
     async def market_for(self, uid: int) -> dict:
         """Цена и открытые сигналы пользователя. Сигнал, который пришёл ему как проп-сигнал (и он не отказался),
         помечен «проп», с проп-тейком и лотом из проп-сделки; сигнал только для проп-счетов — только таким;
@@ -298,7 +325,9 @@ class WebApp:
                 out.append({"id": sid, "direction": tr["direction"], "entry": tr["entry"], "sl": tr["sl"],
                             "tp": tr["tp"], "created_at": tr["created_at"], "prop_only": 1, "_prop": tr})
         out.sort(key=lambda s: s["id"], reverse=True)
-        return self.market(out)
+        m = self.market(out)
+        m["alerts"] = [{"id": a["id"], "price": a["price"], "above": bool(a["above"])} for a in await db.price_alerts(uid)]
+        return m
 
     def market(self, open_sig: list[dict]) -> dict:
         price = self.app.engine.last_price
@@ -319,6 +348,34 @@ class WebApp:
         """Живая цена и открытые сигналы — приложение спрашивает раз в несколько секунд."""
         uid, _ = await self._auth(request)
         return web.json_response(await self.market_for(uid))
+
+    async def h_candles(self, request: web.Request) -> web.Response:
+        """Свечи для графика в приложении: tf = 15min или 1h, до 300 последних закрытых."""
+        await self._auth(request)
+        body = await self._body(request)
+        tf = body.get("tf") if body.get("tf") in ("15min", "1h") else "15min"
+        try:
+            df = await self.candles_m15()
+        except Exception:  # noqa: BLE001 — источник не ответил: график покажет «нет данных»
+            log.warning("webapp candles failed", exc_info=True)
+            return web.json_response({"tf": tf, "bars": []})
+        return web.json_response({"tf": tf, "bars": candles_payload(df, tf)})
+
+    async def h_alert(self, request: web.Request) -> web.Response:
+        """Оповещение о цене из приложения: {price} — создать, {del: id} — удалить."""
+        uid, u = await self._auth(request)
+        body = await self._body(request)
+        lang = norm(u.get("lang"))
+        if "del" in body:
+            try:
+                await self.app.db.del_price_alert(int(body["del"]), uid)
+            except (TypeError, ValueError):
+                return web.json_response({"error": "id"}, status=400)
+            return web.json_response(await self.market_for(uid))
+        ok, text = await self.app.set_alert(uid, lang, str(body.get("price", "")))
+        if not ok:
+            return web.json_response({"error": "alert", "text": plain(text)}, status=400)
+        return web.json_response({**await self.market_for(uid), "text": plain(text)})
 
     async def h_settings(self, request: web.Request) -> web.Response:
         uid, u = await self._auth(request)
@@ -453,6 +510,8 @@ class WebApp:
         app.router.add_get("/health", self.h_health)
         app.router.add_post("/api/state", self.h_state)
         app.router.add_post("/api/market", self.h_market)
+        app.router.add_post("/api/candles", self.h_candles)
+        app.router.add_post("/api/alert", self.h_alert)
         app.router.add_post("/api/settings", self.h_settings)
         app.router.add_post("/api/prop", self.h_prop)
         app.router.add_post("/api/account", self.h_account)

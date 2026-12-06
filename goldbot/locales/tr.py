@@ -396,3 +396,28 @@ IMG_DAILY = {"title": "İşlem günü sonuçları", "trades": "İşlem", "wl": "
              "pips": "Sonuç, pip", "bars": "Her işlemin sonucu (pip)",
              "cols": ("#", "Saat", "İşlem", "Giriş", "Çıkış", "Sonuç"), "open": "açık",
              "none": "Bugün kurulum yoktu, işlem yok"}
+
+# живой график и оповещения о цене
+TEXTS.update({'strat_fvg2_h1': 'İki FVG kesişiyor (H1)',
+ 'note_fvg2_h1': "Backtest XAUUSD 12.2023–08.2026, stop 2 ATR, +1R'de %50, kalan başabaş, kâr al 3R: 78 işlem, ortalama +0.14R; bot +%863 yerine +%883",
+ 'exp_fvg2_h1': "H1'de fiyat bir dibi (tepeyi) süpürüp ayı (boğa) FVG bıraktığında, sonra bu FVG'yi geri kırıp karşı FVG bıraktığında ve iki FVG'nin kesiştiği bölgeye döndüğünde sinyal gelir: BUY "
+                "(SELL). Giriş M15'te.",
+ 'btn_alert': '🔔 Fiyat uyarısı',
+ 'alert_ask': '🔔 <b>Fiyat uyarısı</b>\n\nAltın şu an: <b>{price}</b>\n\nBir fiyat yazın, örneğin <code>{example}</code>, altın oraya ulaşınca haber vereyim.{list}',
+ 'alert_list': '\n\n<b>Uyarılarınız:</b>\n{items}',
+ 'alert_item_up': '⬆️ {price}',
+ 'alert_item_down': '⬇️ {price}',
+ 'alert_set_up': '✅ Altın <b>{price}</b> seviyesine yükselince haber vereceğim (şu an {now}).',
+ 'alert_set_down': '✅ Altın <b>{price}</b> seviyesine düşünce haber vereceğim (şu an {now}).',
+ 'alert_hit': '🔔 <b>Altın {price} seviyesine ulaştı!</b>\n\n💰 Şu anki fiyat: <b>{now}</b>',
+ 'alert_bad': 'Fiyatı anlayamadım. Mevcut fiyattan en fazla %25 uzak bir sayı yazın, örneğin <code>{example}</code>.',
+ 'alert_max': 'Zaten {n} uyarınız var, bu en fazlası. Yenisini eklemek için birini silin.',
+ 'alert_deleted': '🗑 {price} uyarısı silindi.',
+ 'alert_no_price': 'Fiyat henüz yok, bir dakika sonra tekrar deneyin.'})
+WEBAPP.update({'chart_title': 'XAUUSD grafiği',
+ 'chart_empty': 'Mumlar yükleniyor…',
+ 'alert_btn': '🔔 Uyarı',
+ 'alert_title': 'Fiyat uyarısı',
+ 'alert_hint': 'Bir fiyat yazın, altın oraya ulaşınca bot sohbette haber verir',
+ 'alerts_label': 'Uyarılar',
+ 'alert_del': '{price} uyarısı silinsin mi?'})

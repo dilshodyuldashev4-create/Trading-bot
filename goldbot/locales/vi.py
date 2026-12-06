@@ -396,3 +396,28 @@ IMG_DAILY = {"title": "Tổng kết ngày giao dịch", "trades": "Lệnh", "wl"
              "pips": "Kết quả, pip", "bars": "Kết quả từng lệnh (pip)",
              "cols": ("#", "Giờ", "Lệnh", "Vào", "Thoát", "Kết quả"), "open": "đang mở",
              "none": "Hôm nay không có setup, không có lệnh"}
+
+# живой график и оповещения о цене
+TEXTS.update({'strat_fvg2_h1': 'Hai FVG giao nhau (H1)',
+ 'note_fvg2_h1': 'Backtest XAUUSD 12.2023–08.2026, stop 2 ATR, chốt 50% tại +1R, phần còn lại về hòa vốn, take 3R: 78 lệnh, trung bình +0.14R; bot +883% thay vì +863%',
+ 'exp_fvg2_h1': 'Tín hiệu xuất hiện khi trên H1 giá quét đáy (đỉnh) để lại FVG giảm (tăng), sau đó phá ngược FVG đó để lại FVG ngược chiều và quay về vùng hai FVG giao nhau: BUY (SELL). Vào lệnh '
+                'trên M15.',
+ 'btn_alert': '🔔 Cảnh báo giá',
+ 'alert_ask': '🔔 <b>Cảnh báo giá</b>\n\nVàng hiện tại: <b>{price}</b>\n\nNhập một mức giá, ví dụ <code>{example}</code>, tôi sẽ báo khi vàng chạm tới.{list}',
+ 'alert_list': '\n\n<b>Cảnh báo của bạn:</b>\n{items}',
+ 'alert_item_up': '⬆️ {price}',
+ 'alert_item_down': '⬇️ {price}',
+ 'alert_set_up': '✅ Tôi sẽ báo khi vàng tăng lên <b>{price}</b> (hiện {now}).',
+ 'alert_set_down': '✅ Tôi sẽ báo khi vàng giảm xuống <b>{price}</b> (hiện {now}).',
+ 'alert_hit': '🔔 <b>Vàng đã chạm {price}!</b>\n\n💰 Giá hiện tại: <b>{now}</b>',
+ 'alert_bad': 'Tôi không hiểu mức giá. Nhập số cách giá hiện tại không quá 25%, ví dụ <code>{example}</code>.',
+ 'alert_max': 'Bạn đã có {n} cảnh báo, đây là tối đa. Xóa một cái để thêm mới.',
+ 'alert_deleted': '🗑 Đã xóa cảnh báo {price}.',
+ 'alert_no_price': 'Chưa có giá, hãy thử lại sau một phút.'})
+WEBAPP.update({'chart_title': 'Biểu đồ XAUUSD',
+ 'chart_empty': 'Đang tải nến…',
+ 'alert_btn': '🔔 Cảnh báo',
+ 'alert_title': 'Cảnh báo giá',
+ 'alert_hint': 'Nhập một mức giá, bot sẽ báo trong chat khi vàng chạm tới',
+ 'alerts_label': 'Cảnh báo',
+ 'alert_del': 'Xóa cảnh báo {price}?'})

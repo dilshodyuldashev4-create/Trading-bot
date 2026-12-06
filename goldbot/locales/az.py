@@ -396,3 +396,28 @@ IMG_DAILY = {"title": "Ticarət gününün nəticələri", "trades": "Əməliyya
              "pips": "Nəticə, pips", "bars": "Hər əməliyyatın nəticəsi (pips)",
              "cols": ("#", "Vaxt", "Əməliyyat", "Giriş", "Çıxış", "Nəticə"), "open": "açıq",
              "none": "Bu gün setap olmadı, əməliyyat yoxdur"}
+
+# живой график и оповещения о цене
+TEXTS.update({'strat_fvg2_h1': 'İki FVG kəsişir (H1)',
+ 'note_fvg2_h1': 'Bektest XAUUSD 12.2023–08.2026, stop 2 ATR, +1R-də 50%, qalanı zərərsizliyə, teyk 3R: 78 əməliyyat, orta hesabla +0.14R; bot +863% əvəzinə +883%',
+ 'exp_fvg2_h1': 'H1-də qiymət minimumu (maksimumu) süpürüb ayı (buğa) FVG qoyduqda, sonra həmin FVG-ni geri qırıb əks FVG qoyduqda və iki FVG-nin kəsişdiyi zonaya qayıtdıqda siqnal gəlir: BUY '
+                '(SELL). Giriş M15-də.',
+ 'btn_alert': '🔔 Qiymət xəbərdarlığı',
+ 'alert_ask': '🔔 <b>Qiymət xəbərdarlığı</b>\n\nQızıl indi: <b>{price}</b>\n\nQiyməti yazın, məsələn <code>{example}</code>, qızıl ona çatanda xəbər verəcəyəm.{list}',
+ 'alert_list': '\n\n<b>Xəbərdarlıqlarınız:</b>\n{items}',
+ 'alert_item_up': '⬆️ {price}',
+ 'alert_item_down': '⬇️ {price}',
+ 'alert_set_up': '✅ Qızıl <b>{price}</b> səviyyəsinə qalxanda xəbər verəcəyəm (indi {now}).',
+ 'alert_set_down': '✅ Qızıl <b>{price}</b> səviyyəsinə düşəndə xəbər verəcəyəm (indi {now}).',
+ 'alert_hit': '🔔 <b>Qızıl {price} səviyyəsinə çatdı!</b>\n\n💰 İndiki qiymət: <b>{now}</b>',
+ 'alert_bad': 'Qiyməti anlamadım. Cari qiymətdən 25%-dən uzaq olmayan rəqəm yazın, məsələn <code>{example}</code>.',
+ 'alert_max': 'Artıq {n} xəbərdarlığınız var — bu maksimumdur. Yenisini əlavə etmək üçün birini silin.',
+ 'alert_deleted': '🗑 {price} xəbərdarlığı silindi.',
+ 'alert_no_price': 'Qiymət hələ əlçatan deyil, bir dəqiqədən sonra yenidən cəhd edin.'})
+WEBAPP.update({'chart_title': 'XAUUSD qrafiki',
+ 'chart_empty': 'Şamlar yüklənir…',
+ 'alert_btn': '🔔 Xəbərdarlıq',
+ 'alert_title': 'Qiymət xəbərdarlığı',
+ 'alert_hint': 'Qiyməti yazın — qızıl ona çatanda bot çatda xəbər verəcək',
+ 'alerts_label': 'Xəbərdarlıqlar',
+ 'alert_del': '{price} xəbərdarlığı silinsin?'})

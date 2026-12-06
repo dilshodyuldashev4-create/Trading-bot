@@ -396,3 +396,28 @@ IMG_DAILY = {"title": "Bilan de la journée de trading", "trades": "Trades", "wl
              "pips": "Résultat, pips", "bars": "Résultat de chaque trade (pips)",
              "cols": ("#", "Heure", "Trade", "Entrée", "Sortie", "Résultat"), "open": "ouvert",
              "none": "Pas de setup aujourd'hui, aucun trade"}
+
+# живой график и оповещения о цене
+TEXTS.update({'strat_fvg2_h1': 'Deux FVG se croisent (H1)',
+ 'note_fvg2_h1': 'Backtest XAUUSD 12.2023–08.2026, stop 2 ATR, 50 % à +1R, reste au point mort, take 3R : 78 trades, +0.14R en moyenne ; bot +883 % au lieu de +863 %',
+ 'exp_fvg2_h1': 'Le signal apparaît quand, en H1, le prix balaie un plus bas (plus haut) en laissant un FVG baissier (haussier), puis recasse ce FVG en laissant un FVG opposé et revient dans la zone '
+                'où les deux FVG se croisent : BUY (SELL). Entrée en M15.',
+ 'btn_alert': '🔔 Alerte de prix',
+ 'alert_ask': "🔔 <b>Alerte de prix</b>\n\nOr maintenant: <b>{price}</b>\n\nÉcrivez un prix, par exemple <code>{example}</code>, et je vous préviens quand l'or l'atteint.{list}",
+ 'alert_list': '\n\n<b>Vos alertes:</b>\n{items}',
+ 'alert_item_up': '⬆️ {price}',
+ 'alert_item_down': '⬇️ {price}',
+ 'alert_set_up': "✅ Je vous préviens quand l'or montera à <b>{price}</b> (maintenant {now}).",
+ 'alert_set_down': "✅ Je vous préviens quand l'or descendra à <b>{price}</b> (maintenant {now}).",
+ 'alert_hit': "🔔 <b>L'or a atteint {price} !</b>\n\n💰 Prix actuel: <b>{now}</b>",
+ 'alert_bad': "Je n'ai pas compris le prix. Écrivez un nombre à moins de 25 % du prix actuel, par exemple <code>{example}</code>.",
+ 'alert_max': "Vous avez déjà {n} alertes, c'est le maximum. Supprimez-en une pour en ajouter une autre.",
+ 'alert_deleted': '🗑 Alerte {price} supprimée.',
+ 'alert_no_price': "Le prix n'est pas encore disponible, réessayez dans une minute."})
+WEBAPP.update({'chart_title': 'Graphique XAUUSD',
+ 'chart_empty': 'Chargement des bougies…',
+ 'alert_btn': '🔔 Alerte',
+ 'alert_title': 'Alerte de prix',
+ 'alert_hint': "Écrivez un prix, le bot vous préviendra dans le chat quand l'or l'atteindra",
+ 'alerts_label': 'Alertes',
+ 'alert_del': "Supprimer l'alerte {price} ?"})

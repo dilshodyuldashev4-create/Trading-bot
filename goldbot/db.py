@@ -137,6 +137,14 @@ CREATE TABLE IF NOT EXISTS prop_trades (
     closed_at TEXT,
     PRIMARY KEY (signal_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS price_alerts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    price REAL NOT NULL,
+    above INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS price_alerts_user ON price_alerts(user_id);
 """
 
 
@@ -271,6 +279,30 @@ class DB:
     async def set_lang(self, uid: int, lang: str) -> None:
         await self.conn.execute("UPDATE users SET lang=? WHERE id=?", (lang, uid))
         await self.conn.commit()
+
+    # ── оповещения о цене ────────────────────────────────────────────────
+    async def add_price_alert(self, uid: int, price: float, above: bool) -> int:
+        cur = await self.conn.execute("INSERT INTO price_alerts (user_id, price, above, created_at) VALUES (?,?,?,?)",
+                                      (uid, price, int(above), _iso(now())))
+        await self.conn.commit()
+        return cur.lastrowid
+
+    async def price_alerts(self, uid: int | None = None) -> list[dict]:
+        """Активные оповещения подписчика (или всех, если uid не задан), по возрастанию цены."""
+        q, args = "SELECT * FROM price_alerts", ()
+        if uid is not None:
+            q, args = q + " WHERE user_id=?", (uid,)
+        cur = await self.conn.execute(q + " ORDER BY price", args)
+        return [dict(r) for r in await cur.fetchall()]
+
+    async def del_price_alert(self, alert_id: int, uid: int | None = None) -> bool:
+        """Удаляет оповещение (только своё, если задан uid). True — было что удалить."""
+        q, args = "DELETE FROM price_alerts WHERE id=?", (alert_id,)
+        if uid is not None:
+            q, args = q + " AND user_id=?", (alert_id, uid)
+        cur = await self.conn.execute(q, args)
+        await self.conn.commit()
+        return cur.rowcount > 0
 
     async def set_capital(self, uid: int, capital: float) -> None:
         """Капитал в $; 0 — пользователь пропустил вопрос."""

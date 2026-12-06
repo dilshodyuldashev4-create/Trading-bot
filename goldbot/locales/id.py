@@ -396,3 +396,28 @@ IMG_DAILY = {"title": "Hasil hari trading", "trades": "Posisi", "wl": "Profit / 
              "pips": "Hasil, pip", "bars": "Hasil tiap posisi (pip)",
              "cols": ("#", "Waktu", "Posisi", "Entry", "Keluar", "Hasil"), "open": "terbuka",
              "none": "Tidak ada setup hari ini, tanpa posisi"}
+
+# живой график и оповещения о цене
+TEXTS.update({'strat_fvg2_h1': 'Dua FVG berpotongan (H1)',
+ 'note_fvg2_h1': 'Backtest XAUUSD 12.2023–08.2026, stop 2 ATR, 50% di +1R, sisa ke impas, take 3R: 78 transaksi, rata-rata +0.14R; bot +883% bukan +863%',
+ 'exp_fvg2_h1': 'Sinyal muncul saat di H1 harga menyapu low (high) dan meninggalkan FVG bearish (bullish), lalu menembus balik FVG itu dan meninggalkan FVG berlawanan, kemudian kembali ke zona '
+                'tempat dua FVG berpotongan: BUY (SELL). Entri di M15.',
+ 'btn_alert': '🔔 Peringatan harga',
+ 'alert_ask': '🔔 <b>Peringatan harga</b>\n\nEmas sekarang: <b>{price}</b>\n\nTulis harga, misalnya <code>{example}</code>, dan saya akan memberi tahu saat emas mencapainya.{list}',
+ 'alert_list': '\n\n<b>Peringatan Anda:</b>\n{items}',
+ 'alert_item_up': '⬆️ {price}',
+ 'alert_item_down': '⬇️ {price}',
+ 'alert_set_up': '✅ Saya akan memberi tahu saat emas naik ke <b>{price}</b> (sekarang {now}).',
+ 'alert_set_down': '✅ Saya akan memberi tahu saat emas turun ke <b>{price}</b> (sekarang {now}).',
+ 'alert_hit': '🔔 <b>Emas mencapai {price}!</b>\n\n💰 Harga sekarang: <b>{now}</b>',
+ 'alert_bad': 'Harga tidak dipahami. Tulis angka maksimal 25% dari harga saat ini, misalnya <code>{example}</code>.',
+ 'alert_max': 'Anda sudah punya {n} peringatan, itu maksimum. Hapus satu untuk menambah yang baru.',
+ 'alert_deleted': '🗑 Peringatan {price} dihapus.',
+ 'alert_no_price': 'Harga belum tersedia, coba lagi dalam satu menit.'})
+WEBAPP.update({'chart_title': 'Grafik XAUUSD',
+ 'chart_empty': 'Memuat candle…',
+ 'alert_btn': '🔔 Peringatan',
+ 'alert_title': 'Peringatan harga',
+ 'alert_hint': 'Tulis harga, bot akan memberi tahu di chat saat emas mencapainya',
+ 'alerts_label': 'Peringatan',
+ 'alert_del': 'Hapus peringatan {price}?'})

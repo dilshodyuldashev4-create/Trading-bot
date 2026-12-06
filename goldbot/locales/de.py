@@ -396,3 +396,28 @@ IMG_DAILY = {"title": "Bilanz des Handelstags", "trades": "Trades", "wl": "Gewin
              "pips": "Ergebnis, Pips", "bars": "Ergebnis jedes Trades (Pips)",
              "cols": ("#", "Zeit", "Trade", "Einstieg", "Ausstieg", "Ergebnis"), "open": "offen",
              "none": "Heute kein Setup, keine Trades"}
+
+# живой график и оповещения о цене
+TEXTS.update({'strat_fvg2_h1': 'Zwei FVGs überschneiden sich (H1)',
+ 'note_fvg2_h1': 'Backtest XAUUSD 12.2023–08.2026, Stop 2 ATR, 50 % bei +1R, Rest auf Breakeven, Take 3R: 78 Trades, im Schnitt +0.14R; Bot +883 % statt +863 %',
+ 'exp_fvg2_h1': 'Ein Signal kommt, wenn der Preis auf H1 ein Tief (Hoch) abholt und ein bärisches (bullisches) FVG hinterlässt, dann dieses FVG zurück durchbricht, ein entgegengesetztes FVG '
+                'hinterlässt und in die Zone zurückkehrt, in der sich beide FVGs überschneiden: BUY (SELL). Einstieg auf M15.',
+ 'btn_alert': '🔔 Preisalarm',
+ 'alert_ask': '🔔 <b>Preisalarm</b>\n\nGold jetzt: <b>{price}</b>\n\nSchreib einen Preis, zum Beispiel <code>{example}</code>, und ich melde mich, wenn Gold ihn erreicht.{list}',
+ 'alert_list': '\n\n<b>Deine Alarme:</b>\n{items}',
+ 'alert_item_up': '⬆️ {price}',
+ 'alert_item_down': '⬇️ {price}',
+ 'alert_set_up': '✅ Ich melde mich, wenn Gold auf <b>{price}</b> steigt (jetzt {now}).',
+ 'alert_set_down': '✅ Ich melde mich, wenn Gold auf <b>{price}</b> fällt (jetzt {now}).',
+ 'alert_hit': '🔔 <b>Gold hat {price} erreicht!</b>\n\n💰 Preis jetzt: <b>{now}</b>',
+ 'alert_bad': 'Den Preis habe ich nicht verstanden. Schreib eine Zahl höchstens 25 % vom aktuellen Preis entfernt, zum Beispiel <code>{example}</code>.',
+ 'alert_max': 'Du hast schon {n} Alarme, das ist das Maximum. Lösche einen, um einen neuen anzulegen.',
+ 'alert_deleted': '🗑 Alarm {price} gelöscht.',
+ 'alert_no_price': 'Der Preis ist noch nicht verfügbar, versuch es in einer Minute erneut.'})
+WEBAPP.update({'chart_title': 'XAUUSD-Chart',
+ 'chart_empty': 'Kerzen werden geladen…',
+ 'alert_btn': '🔔 Alarm',
+ 'alert_title': 'Preisalarm',
+ 'alert_hint': 'Schreib einen Preis, der Bot meldet sich im Chat, wenn Gold ihn erreicht',
+ 'alerts_label': 'Alarme',
+ 'alert_del': 'Alarm {price} löschen?'})

@@ -396,3 +396,28 @@ IMG_DAILY = {"title": "Resultados do dia de trading", "trades": "Operações", "
              "pips": "Resultado, pips", "bars": "Resultado de cada operação (pips)",
              "cols": ("#", "Hora", "Operação", "Entrada", "Saída", "Resultado"), "open": "aberto",
              "none": "Sem setups hoje, sem operações"}
+
+# живой график и оповещения о цене
+TEXTS.update({'strat_fvg2_h1': 'Dois FVG se cruzam (H1)',
+ 'note_fvg2_h1': 'Backtest XAUUSD 12.2023–08.2026, stop 2 ATR, 50% em +1R, resto no breakeven, take 3R: 78 operações, +0.14R em média; bot +883% em vez de +863%',
+ 'exp_fvg2_h1': 'O sinal aparece quando no H1 o preço varre uma mínima (máxima) deixando um FVG de baixa (alta), depois rompe de volta esse FVG deixando um FVG oposto e retorna à zona onde os dois '
+                'FVG se cruzam: BUY (SELL). Entrada no M15.',
+ 'btn_alert': '🔔 Alerta de preço',
+ 'alert_ask': '🔔 <b>Alerta de preço</b>\n\nOuro agora: <b>{price}</b>\n\nEscreva um preço, por exemplo <code>{example}</code>, e eu aviso quando o ouro chegar lá.{list}',
+ 'alert_list': '\n\n<b>Seus alertas:</b>\n{items}',
+ 'alert_item_up': '⬆️ {price}',
+ 'alert_item_down': '⬇️ {price}',
+ 'alert_set_up': '✅ Vou avisar quando o ouro subir até <b>{price}</b> (agora {now}).',
+ 'alert_set_down': '✅ Vou avisar quando o ouro cair até <b>{price}</b> (agora {now}).',
+ 'alert_hit': '🔔 <b>O ouro chegou a {price}!</b>\n\n💰 Preço agora: <b>{now}</b>',
+ 'alert_bad': 'Não entendi o preço. Escreva um número até 25% do preço atual, por exemplo <code>{example}</code>.',
+ 'alert_max': 'Você já tem {n} alertas, o máximo. Apague um para adicionar outro.',
+ 'alert_deleted': '🗑 Alerta {price} apagado.',
+ 'alert_no_price': 'O preço ainda não está disponível, tente em um minuto.'})
+WEBAPP.update({'chart_title': 'Gráfico XAUUSD',
+ 'chart_empty': 'Carregando velas…',
+ 'alert_btn': '🔔 Alerta',
+ 'alert_title': 'Alerta de preço',
+ 'alert_hint': 'Escreva um preço e o bot avisará no chat quando o ouro chegar lá',
+ 'alerts_label': 'Alertas',
+ 'alert_del': 'Apagar o alerta {price}?'})

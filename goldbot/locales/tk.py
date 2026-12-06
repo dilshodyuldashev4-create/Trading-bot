@@ -396,3 +396,28 @@ IMG_DAILY = {"title": "Söwda gününiň netijeleri", "trades": "Söwda", "wl": 
              "pips": "Netije, pips", "bars": "Her söwdanyň netijesi (pips)",
              "cols": ("#", "Wagt", "Söwda", "Giriş", "Çykyş", "Netije"), "open": "açyk",
              "none": "Şu gün setap bolmady, söwda ýok"}
+
+# живой график и оповещения о цене
+TEXTS.update({'strat_fvg2_h1': 'Iki FVG kesişýär (H1)',
+ 'note_fvg2_h1': 'Bektest XAUUSD 12.2023–08.2026, stop 2 ATR, +1R-de 50%, galany zyýansyz derejä, teýk 3R: 78 söwda, ortaça +0.14R; bot +863% ýerine +883%',
+ 'exp_fvg2_h1': 'H1-de baha minimumy (maksimumy) süpürip aýy (öküz) FVG galdyranda, soňra şol FVG-ni yzyna döwüp garşylykly FVG galdyranda we iki FVG kesişýän zona gaýdyp gelende signal çykýar: BUY '
+                '(SELL). Giriş M15-de.',
+ 'btn_alert': '🔔 Baha duýduryşy',
+ 'alert_ask': '🔔 <b>Baha duýduryşy</b>\n\nAltyn häzir: <b>{price}</b>\n\nBahany ýazyň, meselem <code>{example}</code>, altyn oňa ýetende habar bererin.{list}',
+ 'alert_list': '\n\n<b>Siziň duýduryşlaryňyz:</b>\n{items}',
+ 'alert_item_up': '⬆️ {price}',
+ 'alert_item_down': '⬇️ {price}',
+ 'alert_set_up': '✅ Altyn <b>{price}</b> çenli ýokarlananda habar bererin (häzir {now}).',
+ 'alert_set_down': '✅ Altyn <b>{price}</b> çenli peselende habar bererin (häzir {now}).',
+ 'alert_hit': '🔔 <b>Altyn {price} derejesine ýetdi!</b>\n\n💰 Häzirki baha: <b>{now}</b>',
+ 'alert_bad': 'Bahany düşünmedim. Häzirki bahadan 25%-den uzak bolmadyk san ýazyň, meselem <code>{example}</code>.',
+ 'alert_max': 'Sizde eýýäm {n} duýduryş bar — bu iň köpi. Täzesini goşmak üçin birini pozuň.',
+ 'alert_deleted': '🗑 {price} duýduryşy pozuldy.',
+ 'alert_no_price': 'Baha häzirlikçe elýeterli däl, bir minutdan soň gaýtadan synanyşyň.'})
+WEBAPP.update({'chart_title': 'XAUUSD grafigi',
+ 'chart_empty': 'Şemler ýüklenýär…',
+ 'alert_btn': '🔔 Duýduryş',
+ 'alert_title': 'Baha duýduryşy',
+ 'alert_hint': 'Bahany ýazyň — altyn oňa ýetende bot çatda habar berer',
+ 'alerts_label': 'Duýduryşlar',
+ 'alert_del': '{price} duýduryşy pozulsynmy?'})

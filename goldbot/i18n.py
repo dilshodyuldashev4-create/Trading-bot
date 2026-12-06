@@ -1955,6 +1955,56 @@ RISK_TEXTS: dict[str, dict[str, str]] = {
 for _lang, _texts in RISK_TEXTS.items():
     TEXTS[_lang].update(_texts)
 
+# оповещения о цене (goldbot/price_alerts.py)
+ALERT_TEXTS: dict[str, dict[str, str]] = {
+    "ru": {
+        "btn_alert": "🔔 Оповещение о цене",
+        "alert_ask": "🔔 <b>Оповещение о цене</b>\n\nЗолото сейчас: <b>{price}</b>\n\n"
+                     "Напишите цену, например <code>{example}</code>, и я сообщу, когда золото до неё дойдёт.{list}",
+        "alert_list": "\n\n<b>Ваши оповещения:</b>\n{items}",
+        "alert_item_up": "⬆️ {price}",
+        "alert_item_down": "⬇️ {price}",
+        "alert_set_up": "✅ Сообщу, когда золото вырастет до <b>{price}</b> (сейчас {now}).",
+        "alert_set_down": "✅ Сообщу, когда золото упадёт до <b>{price}</b> (сейчас {now}).",
+        "alert_hit": "🔔 <b>Золото дошло до {price}!</b>\n\n💰 Цена сейчас: <b>{now}</b>",
+        "alert_bad": "Не понял цену. Напишите число не дальше 25 % от текущей цены, например <code>{example}</code>.",
+        "alert_max": "У вас уже {n} оповещений — это максимум. Удалите одно, чтобы добавить новое.",
+        "alert_deleted": "🗑 Оповещение {price} удалено.",
+        "alert_no_price": "Цена пока недоступна, попробуйте через минуту.",
+    },
+    "en": {
+        "btn_alert": "🔔 Price alert",
+        "alert_ask": "🔔 <b>Price alert</b>\n\nGold now: <b>{price}</b>\n\n"
+                     "Send a price, for example <code>{example}</code>, and I'll tell you when gold gets there.{list}",
+        "alert_list": "\n\n<b>Your alerts:</b>\n{items}",
+        "alert_item_up": "⬆️ {price}",
+        "alert_item_down": "⬇️ {price}",
+        "alert_set_up": "✅ I'll tell you when gold rises to <b>{price}</b> (now {now}).",
+        "alert_set_down": "✅ I'll tell you when gold falls to <b>{price}</b> (now {now}).",
+        "alert_hit": "🔔 <b>Gold reached {price}!</b>\n\n💰 Price now: <b>{now}</b>",
+        "alert_bad": "I didn't get the price. Send a number within 25% of the current price, for example <code>{example}</code>.",
+        "alert_max": "You already have {n} alerts, the maximum. Delete one to add a new one.",
+        "alert_deleted": "🗑 Alert {price} deleted.",
+        "alert_no_price": "The price isn't available yet, try again in a minute.",
+    },
+    "uz": {
+        "btn_alert": "🔔 Narx haqida xabar",
+        "alert_ask": "🔔 <b>Narx haqida xabar</b>\n\nOltin hozir: <b>{price}</b>\n\n"
+                     "Narxni yozing, masalan <code>{example}</code>, oltin unga yetganda xabar beraman.{list}",
+        "alert_list": "\n\n<b>Sizning xabarlaringiz:</b>\n{items}",
+        "alert_item_up": "⬆️ {price}",
+        "alert_item_down": "⬇️ {price}",
+        "alert_set_up": "✅ Oltin <b>{price}</b> gacha koʻtarilganda xabar beraman (hozir {now}).",
+        "alert_set_down": "✅ Oltin <b>{price}</b> gacha tushganda xabar beraman (hozir {now}).",
+        "alert_hit": "🔔 <b>Oltin {price} ga yetdi!</b>\n\n💰 Hozirgi narx: <b>{now}</b>",
+        "alert_bad": "Narxni tushunmadim. Hozirgi narxdan 25 % dan uzoq boʻlmagan son yozing, masalan <code>{example}</code>.",
+        "alert_max": "Sizda allaqachon {n} ta xabar bor — bu maksimum. Yangisini qoʻshish uchun bittasini oʻchiring.",
+        "alert_deleted": "🗑 {price} xabari oʻchirildi.",
+        "alert_no_price": "Narx hozircha mavjud emas, bir daqiqadan soʻng urinib koʻring.",
+    },
+}
+for _lang, _texts in ALERT_TEXTS.items():
+    TEXTS[_lang].update(_texts)
 
 # новые языки: свой перевод поверх языка-запаски (ru или en), чтобы у каждого языка были все ключи
 for _code, _mod in LOCALES.items():

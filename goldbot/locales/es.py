@@ -396,3 +396,28 @@ IMG_DAILY = {"title": "Resultados de la jornada", "trades": "Operaciones", "wl":
              "pips": "Resultado, pips", "bars": "Resultado de cada operación (pips)",
              "cols": ("#", "Hora", "Operación", "Entrada", "Salida", "Resultado"), "open": "abierta",
              "none": "Hoy no hubo setups ni operaciones"}
+
+# живой график и оповещения о цене
+TEXTS.update({'strat_fvg2_h1': 'Dos FVG se cruzan (H1)',
+ 'note_fvg2_h1': 'Backtest XAUUSD 12.2023–08.2026, stop 2 ATR, 50% en +1R, resto a breakeven, take 3R: 78 operaciones, +0.14R de media; bot +883% en vez de +863%',
+ 'exp_fvg2_h1': 'La señal aparece cuando en H1 el precio barre un mínimo (máximo) dejando un FVG bajista (alcista), luego rompe de vuelta ese FVG dejando un FVG opuesto y regresa a la zona donde se '
+                'cruzan los dos FVG: BUY (SELL). Entrada en M15.',
+ 'btn_alert': '🔔 Alerta de precio',
+ 'alert_ask': '🔔 <b>Alerta de precio</b>\n\nOro ahora: <b>{price}</b>\n\nEscribe un precio, por ejemplo <code>{example}</code>, y te avisaré cuando el oro llegue allí.{list}',
+ 'alert_list': '\n\n<b>Tus alertas:</b>\n{items}',
+ 'alert_item_up': '⬆️ {price}',
+ 'alert_item_down': '⬇️ {price}',
+ 'alert_set_up': '✅ Te avisaré cuando el oro suba a <b>{price}</b> (ahora {now}).',
+ 'alert_set_down': '✅ Te avisaré cuando el oro baje a <b>{price}</b> (ahora {now}).',
+ 'alert_hit': '🔔 <b>¡El oro llegó a {price}!</b>\n\n💰 Precio ahora: <b>{now}</b>',
+ 'alert_bad': 'No entendí el precio. Escribe un número a no más del 25% del precio actual, por ejemplo <code>{example}</code>.',
+ 'alert_max': 'Ya tienes {n} alertas, el máximo. Borra una para añadir otra.',
+ 'alert_deleted': '🗑 Alerta {price} borrada.',
+ 'alert_no_price': 'El precio aún no está disponible, inténtalo en un minuto.'})
+WEBAPP.update({'chart_title': 'Gráfico XAUUSD',
+ 'chart_empty': 'Cargando velas…',
+ 'alert_btn': '🔔 Alerta',
+ 'alert_title': 'Alerta de precio',
+ 'alert_hint': 'Escribe un precio y el bot te avisará en el chat cuando el oro llegue allí',
+ 'alerts_label': 'Alertas',
+ 'alert_del': '¿Borrar la alerta {price}?'})
