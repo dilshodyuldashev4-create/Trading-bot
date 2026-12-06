@@ -125,6 +125,24 @@ class FlowTests(unittest.TestCase):
                 await db.close()
         asyncio.run(go())
 
+    def test_offer_without_trc20(self):
+        async def go():
+            with tempfile.TemporaryDirectory() as d:
+                db = DB(os.path.join(d, "t.db"))
+                await db.connect()
+                app = make_app(db)
+                await db.add_user(7, "trader", "Ali")
+                await app.send_auto_invoice(7, "ru")
+                chat, text, kw = app.bot.sent[-1]
+                self.assertNotIn("TRC20", text)
+                self.assertEqual(kw["reply_markup"].inline_keyboard[0][0].text, "💳 Оплатить")
+                self.assertNotIn("TRC20", app.price_line("ru"))
+                with mock.patch.object(botmod, "config", dataclasses.replace(botmod.config, xrocket_token="")):
+                    await app.send_auto_invoice(7, "ru")
+                    self.assertIn("TRC20", app.bot.sent[-1][1])          # без xRocket — как раньше
+                await db.close()
+        asyncio.run(go())
+
     def test_both_buttons_and_failure(self):
         async def go():
             with tempfile.TemporaryDirectory() as d:
