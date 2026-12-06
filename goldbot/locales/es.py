@@ -421,3 +421,4 @@ WEBAPP.update({'chart_title': 'Gráfico XAUUSD',
  'alert_hint': 'Escribe un precio y el bot te avisará en el chat cuando el oro llegue allí',
  'alerts_label': 'Alertas',
  'alert_del': '¿Borrar la alerta {price}?'})
+WEBAPP.update({"story_btn": '📲 Compartir en historias', "story_text": 'Señales de oro gratis 👉 {link}'})

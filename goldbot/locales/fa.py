@@ -413,3 +413,4 @@ WEBAPP.update({'chart_title': 'نمودار XAUUSD',
  'alert_hint': 'یک قیمت بنویسید، ربات وقتی طلا به آن برسد در چت خبر می\u200cدهد',
  'alerts_label': 'هشدارها',
  'alert_del': 'هشدار {price} حذف شود؟'})
+WEBAPP.update({"story_btn": '📲 اشتراک در استوری', "story_text": 'سیگنال رایگان طلا 👉 {link}'})

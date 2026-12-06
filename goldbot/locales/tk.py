@@ -421,3 +421,4 @@ WEBAPP.update({'chart_title': 'XAUUSD grafigi',
  'alert_hint': 'Bahany ýazyň — altyn oňa ýetende bot çatda habar berer',
  'alerts_label': 'Duýduryşlar',
  'alert_del': '{price} duýduryşy pozulsynmy?'})
+WEBAPP.update({"story_btn": '📲 Storide paýlaş', "story_text": 'Mugt altyn signallary 👉 {link}'})

@@ -249,6 +249,9 @@ class Config:
     usdt_fees: str = os.getenv("USDT_FEES", "Binance:1,Bybit:1,OKX:1,HTX:1,MEXC:1,Trust Wallet / TronLink:0")
     # если пришло чуть меньше/больше (биржа взяла другую комиссию) — засчитать, если разница не больше стольких USDT
     usdt_tolerance: float = float(os.getenv("USDT_TOLERANCE", "2"))
+    # оплата той же заявки в одно касание через @CryptoBot (goldbot/cryptobot.py): токен Crypto Pay. Пусто — кнопки нет.
+    cryptobot_token: str = os.getenv("CRYPTOBOT_TOKEN", "").strip()
+    cryptobot_testnet: bool = os.getenv("CRYPTOBOT_TESTNET", "0").strip().lower() in ("1", "true", "yes", "on")
     # приглашение друзей: за каждые REF_FRIENDS друзей, которые начали пользоваться ботом, — REF_DAYS дней
     # автоторговли бесплатно; когда приглашённый друг впервые оплатит автоторговлю — ещё REF_PAID_DAYS дней (0 — выкл.)
     ref_friends: int = int(os.getenv("REF_FRIENDS", "5"))

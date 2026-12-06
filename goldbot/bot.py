@@ -32,6 +32,7 @@ from urllib.parse import urlencode
 from . import changelog, chart_vision, econ_calendar, news_alerts
 from . import price_alerts as pa
 from . import usdt
+from . import cryptobot as cb
 from . import video_course as vc
 from . import daily_report as dr
 from . import prop as pr
@@ -1258,7 +1259,9 @@ class App:
         if u.get("username"):
             who += f" (@{html.escape(u['username'])})"
         text = ADM_PAID.format(who=who, id=uid, pay=html.escape(pay_text), what=what)
-        if tx and not tx.startswith("manual"):
+        if tx and tx.startswith("cryptobot:"):
+            text += f"\n💎 Оплачено через @CryptoBot, счёт #{html.escape(tx.split(':', 1)[1])}"
+        elif tx and not tx.startswith("manual"):
             text += ADM_PAID_TX.format(url=f"https://tronscan.org/#/transaction/{html.escape(tx)}")
         elif tx:
             text += "\n✋ Подтверждено админом вручную"
@@ -1266,25 +1269,42 @@ class App:
             await self._send(a, lambda a=a: self.bot.send_message(a, text, disable_web_page_preview=True))
 
     # ── оплата USDT TRC20 (goldbot/usdt.py) ───────────────────────────────────
-    def usdt_order_kb(self, lang: str, oid: int) -> InlineKeyboardMarkup:
+    def usdt_order_kb(self, lang: str, oid: int, cb_url: str | None = None) -> InlineKeyboardMarkup:
         fees = usdt.parse_fees(config.usdt_fees)
         ex = [_btn(name, f"usdt:fee:{oid}:{i}") for i, (name, _) in enumerate(fees)]
-        return InlineKeyboardMarkup(inline_keyboard=[ex[i:i + 3] for i in range(0, len(ex), 3)] + [
+        top = [[InlineKeyboardButton(text=t(lang, "usdt_cb_btn"), url=cb_url)]] if cb_url else []
+        return InlineKeyboardMarkup(inline_keyboard=top + [ex[i:i + 3] for i in range(0, len(ex), 3)] + [
             [_btn(t(lang, "btn_usdt_check"), f"usdt:chk:{oid}")],
             [_btn(t(lang, "btn_usdt_cancel"), f"usdt:cancel:{oid}")]])
 
     def usdt_order_text(self, lang: str, o: dict) -> str:
-        return t(lang, "usdt_order", amount=usdt.fmt_usdt(o["amount"]), wallet=html.escape(config.usdt_wallet),
+        text = t(lang, "usdt_order", amount=usdt.fmt_usdt(o["amount"]), wallet=html.escape(config.usdt_wallet),
                  until=self.fmt_dt(datetime.fromtimestamp(o["expires_ms"] / 1000, timezone.utc)), days=o["days"],
                  tol=f"{config.usdt_tolerance:g}")
+        return t(lang, "usdt_cb_hint") + text if o.get("cb_url") else text
+
+    async def cryptobot_invoice(self, o: dict, uid: int) -> dict:
+        """Счёт CryptoBot к заявке USDT (если задан CRYPTOBOT_TOKEN). Не создался — заявка остаётся без кнопки."""
+        if not config.cryptobot_token or o.get("cb_url"):
+            return o
+        try:
+            inv = await cb.CryptoPay(config.cryptobot_token, config.cryptobot_testnet).create_invoice(
+                await self.usdt_price_for(uid), f"Auto trading · {o['days']} days · XAUUSD Gold",
+                f"usdt:{o['id']}", (o["expires_ms"] - int(time.time() * 1000)) // 1000)
+            await self.db.usdt_set_cryptobot(o["id"], int(inv["invoice_id"]), inv["bot_invoice_url"])
+        except Exception as e:  # noqa: BLE001
+            log.warning("cryptobot invoice for order %s: %s", o["id"], e)
+            return o
+        return await self.db.usdt_get(o["id"])
 
     async def usdt_new_order(self, chat_id: int, uid: int, lang: str, aid: int | None) -> None:
         """Заявка на оплату USDT: уникальная сумма на USDT_ORDER_MIN минут (та же заявка, если уже открыта)."""
         pending = await self.db.usdt_pending()
         for o in pending:
             if o["user_id"] == uid and o["account_id"] == aid:
+                o = await self.cryptobot_invoice(o, uid)
                 await self.bot.send_message(chat_id, self.usdt_order_text(lang, o),
-                                            reply_markup=self.usdt_order_kb(lang, o["id"]))
+                                            reply_markup=self.usdt_order_kb(lang, o["id"], o.get("cb_url")))
                 return
         busy = await self.db.usdt_busy_amounts(int(time.time() * 1000) - USDT_LATE_MS)   # +6 ч после срока
         amount = usdt.pick_amount(await self.usdt_price_for(uid), busy)
@@ -1294,9 +1314,10 @@ class App:
         now_ms = int(time.time() * 1000)
         oid = await self.db.usdt_create(uid, chat_id, aid, amount, config.usdt_days, now_ms,
                                         now_ms + config.usdt_order_min * 60_000)
-        o = await self.db.usdt_get(oid)
+        o = await self.cryptobot_invoice(await self.db.usdt_get(oid), uid)
         log.info("usdt order %s: user %s, %s USDT, account %s", oid, uid, usdt.fmt_usdt(amount), aid)
-        await self.bot.send_message(chat_id, self.usdt_order_text(lang, o), reply_markup=self.usdt_order_kb(lang, oid))
+        await self.bot.send_message(chat_id, self.usdt_order_text(lang, o),
+                                    reply_markup=self.usdt_order_kb(lang, oid, o.get("cb_url")))
 
     async def usdt_check(self) -> int:
         """Ищет переводы по открытым заявкам; засчитывает найденные. Возвращает, сколько засчитано."""
@@ -1311,15 +1332,36 @@ class App:
         orders = await self.db.usdt_open(now_ms - USDT_LATE_MS)
         if not orders:
             return 0
+        done = await self.cryptobot_check(orders)
+        orders = [o for o in orders if (await self.db.usdt_get(o["id"]) or {}).get("status") != "paid"]
+        if not orders:
+            return done
         since = min(o["created_ms"] for o in orders) - 120_000
         transfers = await usdt.TronGrid(config.usdt_wallet, config.trongrid_api_key).incoming(since)
-        done = 0
         for o, tr in usdt.match(orders, transfers, await self.db.usdt_used_tx(), config.usdt_tolerance):
             if await self.usdt_grant(o, tr.tx_id, tr.ts, tr.amount):
                 done += 1
         return done
 
-    async def usdt_grant(self, o: dict, tx: str, paid_ms: int, received: int | None = None) -> bool:
+    async def cryptobot_check(self, orders: list[dict]) -> int:
+        """Засчитывает заявки, счёт CryptoBot которых оплачен."""
+        withcb = {int(o["cb_invoice"]): o for o in orders if o.get("cb_invoice")}
+        if not config.cryptobot_token or not withcb:
+            return 0
+        try:
+            invs = await cb.CryptoPay(config.cryptobot_token, config.cryptobot_testnet).invoices(list(withcb))
+        except Exception as e:  # noqa: BLE001
+            log.warning("cryptobot check: %s", e)
+            return 0
+        done = 0
+        for iid, inv in cb.paid(invs).items():
+            o = withcb.get(iid)
+            if o and await self.usdt_grant(o, f"cryptobot:{iid}", cb.paid_ms(inv) or int(time.time() * 1000),
+                                           usdt.to_units(float(inv.get("amount") or 0)), via="CryptoBot"):
+                done += 1
+        return done
+
+    async def usdt_grant(self, o: dict, tx: str, paid_ms: int, received: int | None = None, via: str = "TRC20") -> bool:
         if not await self.db.usdt_mark_paid(o["id"], tx, paid_ms):
             return False
         uid = o["user_id"]
@@ -1330,7 +1372,7 @@ class App:
         self.spawn(self.ref_friend_paid(uid))
         try:
             await self.grant_paid(o["chat_id"], uid, o["account_id"], o["days"],
-                                  pay_text=f"{usdt.fmt_usdt(got)} USDT (TRC20)", usdt_conn=True, tx=tx)
+                                  pay_text=f"{usdt.fmt_usdt(got)} USDT ({via})", usdt_conn=True, tx=tx)
         except TelegramForbiddenError:
             await self.db.set_blocked(uid)
         return True

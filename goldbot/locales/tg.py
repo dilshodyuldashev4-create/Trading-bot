@@ -421,3 +421,4 @@ WEBAPP.update({'chart_title': 'Графики XAUUSD',
  'alert_hint': 'Нархро нависед — вақте тилло ба он расад, бот дар чат хабар медиҳад',
  'alerts_label': 'Огоҳиҳо',
  'alert_del': 'Огоҳии {price}-ро нест мекунед?'})
+WEBAPP.update({"story_btn": '📲 Дар сторис мубодила', "story_text": 'Сигналҳои ройгони тилло 👉 {link}'})

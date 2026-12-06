@@ -413,3 +413,4 @@ WEBAPP.update({'chart_title': 'XAUUSD चार्ट',
  'alert_hint': 'कीमत लिखें, सोना वहाँ पहुँचने पर बॉट चैट में बताएगा',
  'alerts_label': 'अलर्ट',
  'alert_del': 'अलर्ट {price} हटाएँ?'})
+WEBAPP.update({"story_btn": '📲 स्टोरी में शेयर करें', "story_text": 'सोने के मुफ़्त सिग्नल 👉 {link}'})

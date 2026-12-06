@@ -421,3 +421,4 @@ WEBAPP.update({'chart_title': 'XAUUSD графиги',
  'alert_hint': 'Бааны жазыңыз — алтын ага жеткенде бот чатта кабарлайт',
  'alerts_label': 'Кабарлар',
  'alert_del': '{price} кабарын өчүрөсүзбү?'})
+WEBAPP.update({"story_btn": '📲 Стористе бөлүшүү', "story_text": 'Алтын боюнча акысыз сигналдар 👉 {link}'})

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 TEXTS: dict[str, dict[str, str]] = {
     "ru": {
+        "story_btn": "📲 Поделиться в сторис", "story_text": "Бесплатные сигналы по золоту 👉 {link}",
         "chart_title": "График XAUUSD", "chart_empty": "Свечи загружаются…", "alert_btn": "🔔 Оповещение", "alert_title": "Оповещение о цене", "alert_hint": "Напишите цену — бот сообщит в чате, когда золото до неё дойдёт", "alerts_label": "Оповещения", "alert_del": "Удалить оповещение {price}?",
         "tab_home": "Главная", "tab_stats": "Статистика", "tab_prop": "Проп", "tab_profile": "Профиль",
         "hello": "Привет, {name}", "trader": "трейдер",
@@ -79,6 +80,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "pl_none": "нет", "pl_note": "Лимиты — в % от начального размера счёта",
     },
     "en": {
+        "story_btn": "📲 Share to Stories", "story_text": "Free gold signals 👉 {link}",
         "chart_title": "XAUUSD chart", "chart_empty": "Loading candles…", "alert_btn": "🔔 Alert", "alert_title": "Price alert", "alert_hint": "Enter a price, the bot will message you in the chat when gold gets there", "alerts_label": "Alerts", "alert_del": "Delete alert {price}?",
         "tab_home": "Home", "tab_stats": "Stats", "tab_prop": "Prop", "tab_profile": "Profile",
         "hello": "Hi, {name}", "trader": "trader",
@@ -155,6 +157,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "pl_none": "none", "pl_note": "Limits are % of the initial account size",
     },
     "uz": {
+        "story_btn": "📲 Storisda ulashish", "story_text": "Oltin boʻyicha bepul signallar 👉 {link}",
         "chart_title": "XAUUSD grafigi", "chart_empty": "Shamlar yuklanmoqda…", "alert_btn": "🔔 Xabar", "alert_title": "Narx haqida xabar", "alert_hint": "Narxni yozing — oltin unga yetganda bot chatda xabar beradi", "alerts_label": "Xabarlar", "alert_del": "{price} xabarini oʻchirasizmi?",
         "tab_home": "Asosiy", "tab_stats": "Statistika", "tab_prop": "Prop", "tab_profile": "Profil",
         "hello": "Salom, {name}", "trader": "treyder",
