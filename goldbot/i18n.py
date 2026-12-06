@@ -2039,6 +2039,19 @@ XR_TEXTS: dict[str, dict[str, str]] = {
            "usdt_pay_hint": "⚡️ <b>Eng tezi — pastdagi toʻlov tugmasi:</b> toʻlov toʻgʻridan-toʻgʻri Telegramda, "
                             "manzilni nusxalash shart emas. Avtosavdo 1–2 daqiqada oʻzi yoqiladi.\n\nYoki manzilga oʻtkazma:\n\n"},
 }
+# заявка, когда есть счёт в одно касание: только кнопка оплаты, без адреса TRC20 и бирж
+XR_TEXTS["ru"]["usdt_onetap_order"] = (
+    "💵 <b>Оплата автоторговли: {days} дней</b>\n\nСумма: <b>{amount} USDT</b>\n\n"
+    "👇 Нажмите кнопку оплаты ниже и выберите удобный способ: кошелёк в Telegram, другая криптовалюта или биржа.\n\n"
+    "⏳ Счёт действует до <b>{until}</b>.\n✅ После оплаты бот сам включит автоторговлю за 1–2 минуты.")
+XR_TEXTS["en"]["usdt_onetap_order"] = (
+    "💵 <b>Auto trading payment: {days} days</b>\n\nAmount: <b>{amount} USDT</b>\n\n"
+    "👇 Tap the pay button below and choose any way to pay: Telegram wallet, another crypto or an exchange.\n\n"
+    "⏳ The invoice is valid until <b>{until}</b>.\n✅ After payment the bot turns on auto trading by itself in 1–2 minutes.")
+XR_TEXTS["uz"]["usdt_onetap_order"] = (
+    "💵 <b>Avtosavdo toʻlovi: {days} kun</b>\n\nSumma: <b>{amount} USDT</b>\n\n"
+    "👇 Pastdagi toʻlov tugmasini bosing va qulay usulni tanlang: Telegramdagi hamyon, boshqa kriptovalyuta yoki birja.\n\n"
+    "⏳ Hisob <b>{until}</b> gacha amal qiladi.\n✅ Toʻlovdan soʻng bot avtosavdoni 1–2 daqiqada oʻzi yoqadi.")
 for _lang, _texts in XR_TEXTS.items():
     TEXTS[_lang].update(_texts)
 

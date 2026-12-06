@@ -97,11 +97,12 @@ class FlowTests(unittest.TestCase):
                 self.assertEqual(create.await_count, 1)
                 self.assertEqual(create.await_args.args[0], 100.0)
                 chat, text, kw = app.bot.sent[-1]
-                self.assertIn("xRocket", text)
-                self.assertIn(WALLET, text)
+                self.assertIn("кнопку оплаты", text)
+                self.assertNotIn(WALLET, text)                     # только xRocket: без адреса TRC20
+                self.assertIn("100 USDT", text)
                 kb = kw["reply_markup"].inline_keyboard
                 self.assertEqual(kb[0][0].url, "https://t.me/xrocket?start=inv_77")
-                self.assertIsNone(kb[1][0].url)                    # кнопки CryptoBot нет — токена нет
+                self.assertEqual([r[0].callback_data.split(":")[1] for r in kb[1:]], ["chk", "cancel"])   # без бирж
                 o = (await db.usdt_pending(7))[0]
                 self.assertEqual(o["xr_invoice"], "inv_77")
 
@@ -142,8 +143,8 @@ class FlowTests(unittest.TestCase):
                 chat, text, kw = app.bot.sent[-1]
                 kb = kw["reply_markup"].inline_keyboard
                 self.assertEqual(kb[0][0].url, "https://t.me/CryptoBot?start=IV5")
-                self.assertIsNone(kb[1][0].url)                    # xRocket не создался — только CryptoBot
-                self.assertIn(WALLET, text)
+                self.assertEqual(len(kb), 3)                       # xRocket не создался — только CryptoBot
+                self.assertNotIn(WALLET, text)
                 await db.close()
         asyncio.run(go())
 
