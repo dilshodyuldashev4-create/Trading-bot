@@ -421,3 +421,4 @@ WEBAPP.update({'chart_title': 'XAUUSD grafiği',
  'alert_hint': 'Bir fiyat yazın, altın oraya ulaşınca bot sohbette haber verir',
  'alerts_label': 'Uyarılar',
  'alert_del': '{price} uyarısı silinsin mi?'})
+WEBAPP.update({"story_btn": '📲 Hikâyede paylaş', "story_text": 'Ücretsiz altın sinyalleri 👉 {link}'})

@@ -25,6 +25,7 @@ from aiohttp import ClientSession, ClientTimeout, web
 from aiogram.types import LabeledPrice, MenuButtonWebApp, WebAppInfo
 
 from . import price_alerts as pa
+from . import story
 from . import prop as pr
 from . import prop_signals as ps
 from .config import config
@@ -214,6 +215,7 @@ class WebApp:
         self._runner: web.AppRunner | None = None
         self._button_url: str | None = None
         self._candles: tuple[float, object] = (0.0, None)   # (time.monotonic(), DataFrame M15) — кэш на минуту
+        self._stories: dict[str, tuple[float, bytes]] = {}   # язык → (time.monotonic(), PNG) — кэш на 10 минут
 
     # авторизация: каждый запрос несёт initData в заголовке X-Init-Data
     async def _auth(self, request: web.Request) -> tuple[int, dict]:
@@ -270,6 +272,7 @@ class WebApp:
         return {
             "lang": lang, "langs": [{"code": c, "name": plain(t(c, "lang_name"))} for c in LANGS],
             "t": texts(lang), "tz": config.display_tz,
+            "ref": await a.ref_link(uid) if hasattr(a, "ref_link") else "",
             "user": {"id": uid, "name": u["tg"].get("first_name") or u.get("first_name") or "",
                      "photo": u["tg"].get("photo_url"), "admin": admin, "capital": cap,
                      "lot": lot["lot"] if lot else None, "lot_loss": lot["loss"] if lot else None,
@@ -360,6 +363,18 @@ class WebApp:
             log.warning("webapp candles failed", exc_info=True)
             return web.json_response({"tf": tf, "bars": []})
         return web.json_response({"tf": tf, "bars": candles_payload(df, tf)})
+
+    async def h_story(self, request: web.Request) -> web.Response:
+        """Картинка для Telegram Stories (общие итоги сигналов, без личных данных): Telegram скачивает её
+        по ссылке без initData, поэтому без авторизации. Кэш на 10 минут на язык."""
+        lang = norm(request.match_info.get("lang"))
+        at, png = self._stories.get(lang, (0.0, b""))
+        if not png or time.monotonic() - at > 600:
+            rows = await self.app.db.last_signals(1000)
+            name = await self.app.bot_username() if hasattr(self.app, "bot_username") else ""
+            png = await asyncio.to_thread(story.render, rows, lang, name or "")
+            self._stories[lang] = (time.monotonic(), png)
+        return web.Response(body=png, content_type="image/png", headers={"Cache-Control": "public, max-age=600"})
 
     async def h_alert(self, request: web.Request) -> web.Response:
         """Оповещение о цене из приложения: {price} — создать, {del: id} — удалить."""
@@ -512,6 +527,7 @@ class WebApp:
         app.router.add_post("/api/market", self.h_market)
         app.router.add_post("/api/candles", self.h_candles)
         app.router.add_post("/api/alert", self.h_alert)
+        app.router.add_get(r"/story/{lang:[a-z]{2}}.png", self.h_story)
         app.router.add_post("/api/settings", self.h_settings)
         app.router.add_post("/api/prop", self.h_prop)
         app.router.add_post("/api/account", self.h_account)

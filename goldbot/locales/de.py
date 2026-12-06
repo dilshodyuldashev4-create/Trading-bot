@@ -421,3 +421,4 @@ WEBAPP.update({'chart_title': 'XAUUSD-Chart',
  'alert_hint': 'Schreib einen Preis, der Bot meldet sich im Chat, wenn Gold ihn erreicht',
  'alerts_label': 'Alarme',
  'alert_del': 'Alarm {price} löschen?'})
+WEBAPP.update({"story_btn": '📲 In Story teilen', "story_text": 'Kostenlose Gold-Signale 👉 {link}'})

@@ -504,11 +504,27 @@ function renderHome() {
     <div class="stat2"><div><small>${esc(tr("total_pips"))}</small><b class="num ${cls(c30.total)}" data-count="${c30.total}">0</b></div>
     <div><small>${esc(tr("signals"))}</small><b class="num">${c30.n}</b></div>
     <div><small>${esc(tr("wins"))}</small><b class="num pos">${c30.w}</b></div><div><small>${esc(tr("losses"))}</small><b class="num neg">${c30.l}</b></div></div></div>
-    ${chart(c30.pts, 120, "homeChart")}<button class="btn ghost mt" onclick="go('stats')">${esc(tr("tab_stats"))} →</button></div>`;
+    ${chart(c30.pts, 120, "homeChart")}${S.ref && c30.total > 0 ? `<button class="btn mt" onclick="shareStory()">${esc(tr("story_btn"))}</button>` : ""}<button class="btn ghost mt" onclick="go('stats')">${esc(tr("tab_stats"))} →</button></div>`;
   h += learnMini();
   if (S.prop) h += propMini();
   h += `<p class="note">${esc(tr("app_note"))}</p></div>`;
   const el = $("#p-home"); el.innerHTML = h; wireChart("homeChart", c30.pts); animate(el); wireTv(); initChart();
+}
+
+/* ── сторис: картинка с итогами сигналов за 30 дней и ссылка-приглашение подписчика ── */
+function shareStory() {
+  haptic("medium");
+  const url = new URL("story/" + S.lang + ".png", location.href).href, text = tr("story_text", { link: S.ref });
+  try {
+    if (tg && tg.shareToStory && tg.isVersionAtLeast && tg.isVersionAtLeast("7.8")) {
+      const prem = !!(tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.is_premium);
+      const bot = (S.ref.match(/t\.me\/([^?]+)/) || [])[1] || "";
+      tg.shareToStory(url, prem ? { text, widget_link: { url: S.ref, name: "@" + bot } } : { text: text.slice(0, 200) });
+      return;
+    }
+  } catch (e) {}
+  const share = "https://t.me/share/url?" + new URLSearchParams({ url: S.ref, text: tr("story_text", { link: "" }).trim() });
+  try { tg.openTelegramLink(share); } catch (e) { openLink(share); }
 }
 
 /* ── живой график: TradingView Lightweight Charts (Apache-2.0, static/vendor) ── */

@@ -421,3 +421,4 @@ WEBAPP.update({'chart_title': 'Grafik XAUUSD',
  'alert_hint': 'Tulis harga, bot akan memberi tahu di chat saat emas mencapainya',
  'alerts_label': 'Peringatan',
  'alert_del': 'Hapus peringatan {price}?'})
+WEBAPP.update({"story_btn": '📲 Bagikan ke Story', "story_text": 'Sinyal emas gratis 👉 {link}'})

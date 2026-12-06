@@ -413,3 +413,4 @@ WEBAPP.update({'chart_title': 'رسم XAUUSD',
  'alert_hint': 'اكتب سعرًا وسيخبرك البوت في الدردشة عندما يصل الذهب إليه',
  'alerts_label': 'التنبيهات',
  'alert_del': 'حذف التنبيه {price}؟'})
+WEBAPP.update({"story_btn": '📲 شارك في القصص', "story_text": 'إشارات ذهب مجانية 👉 {link}'})

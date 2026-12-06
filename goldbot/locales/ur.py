@@ -413,3 +413,4 @@ WEBAPP.update({'chart_title': 'XAUUSD چارٹ',
  'alert_hint': 'قیمت لکھیں، سونا وہاں پہنچنے پر بوٹ چیٹ میں بتائے گا',
  'alerts_label': 'الرٹس',
  'alert_del': 'الرٹ {price} حذف کریں؟'})
+WEBAPP.update({"story_btn": '📲 اسٹوری میں شیئر کریں', "story_text": 'سونے کے مفت سگنل 👉 {link}'})

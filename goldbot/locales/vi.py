@@ -421,3 +421,4 @@ WEBAPP.update({'chart_title': 'Biểu đồ XAUUSD',
  'alert_hint': 'Nhập một mức giá, bot sẽ báo trong chat khi vàng chạm tới',
  'alerts_label': 'Cảnh báo',
  'alert_del': 'Xóa cảnh báo {price}?'})
+WEBAPP.update({"story_btn": '📲 Chia sẻ lên Story', "story_text": 'Tín hiệu vàng miễn phí 👉 {link}'})
