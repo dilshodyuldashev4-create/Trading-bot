@@ -51,8 +51,8 @@ class FlowTests(unittest.TestCase):
                 self.assertEqual(create.await_count, 1)
                 self.assertEqual(create.await_args.args[0], 100.0)
                 chat, text, kw = app.bot.sent[-1]
-                self.assertIn("CryptoBot", text)
-                self.assertIn(WALLET, text)                       # перевод на адрес тоже остаётся
+                self.assertIn("кнопку оплаты", text)
+                self.assertNotIn(WALLET, text)                    # есть счёт — адрес TRC20 и биржи не показываем
                 self.assertEqual(kw["reply_markup"].inline_keyboard[0][0].url, "https://t.me/CryptoBot?start=IV55")
                 o = (await db.usdt_pending(7))[0]
                 self.assertEqual(o["cb_invoice"], 55)

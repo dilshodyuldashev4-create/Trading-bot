@@ -2043,8 +2043,64 @@ CONTEST_TEXTS: dict[str, dict[str, str]] = {'ru': {'contest_head': '\n\n🏆 <b>
 for _lang, _texts in CONTEST_TEXTS.items():
     TEXTS[_lang].update(_texts)
 
+# оплата через @xRocket (goldbot/xrocket.py)
+XR_TEXTS: dict[str, dict[str, str]] = {
+    "ru": {"usdt_xr_btn": "🚀 Оплатить в xRocket — 1 касание",
+           "usdt_xr_hint": "⚡️ <b>Быстрее всего — кнопка «Оплатить в xRocket» ниже:</b> оплата прямо в Telegram, "
+                           "без копирования адреса. Автоторговля включится сама через 1–2 минуты.\n\nИли переводом на адрес:\n\n",
+           "usdt_pay_hint": "⚡️ <b>Быстрее всего — кнопка оплаты ниже:</b> оплата прямо в Telegram, "
+                            "без копирования адреса. Автоторговля включится сама через 1–2 минуты.\n\nИли переводом на адрес:\n\n"},
+    "en": {"usdt_xr_btn": "🚀 Pay in xRocket — 1 tap",
+           "usdt_xr_hint": "⚡️ <b>Fastest: the «Pay in xRocket» button below</b> pays right inside Telegram, "
+                           "no address to copy. Auto trading turns on by itself in 1–2 minutes.\n\nOr transfer to the address:\n\n",
+           "usdt_pay_hint": "⚡️ <b>Fastest: a pay button below</b> pays right inside Telegram, "
+                            "no address to copy. Auto trading turns on by itself in 1–2 minutes.\n\nOr transfer to the address:\n\n"},
+    "uz": {"usdt_xr_btn": "🚀 xRocket orqali toʻlash — 1 bosish",
+           "usdt_xr_hint": "⚡️ <b>Eng tezi — pastdagi «xRocket orqali toʻlash» tugmasi:</b> toʻlov toʻgʻridan-toʻgʻri Telegramda, "
+                           "manzilni nusxalash shart emas. Avtosavdo 1–2 daqiqada oʻzi yoqiladi.\n\nYoki manzilga oʻtkazma:\n\n",
+           "usdt_pay_hint": "⚡️ <b>Eng tezi — pastdagi toʻlov tugmasi:</b> toʻlov toʻgʻridan-toʻgʻri Telegramda, "
+                            "manzilni nusxalash shart emas. Avtosavdo 1–2 daqiqada oʻzi yoqiladi.\n\nYoki manzilga oʻtkazma:\n\n"},
+}
+# заявка, когда есть счёт в одно касание: только кнопка оплаты, без адреса TRC20 и бирж
+XR_TEXTS["ru"]["usdt_onetap_order"] = (
+    "💵 <b>Оплата автоторговли: {days} дней</b>\n\nСумма: <b>{amount} USDT</b>\n\n"
+    "👇 Нажмите кнопку оплаты ниже и выберите удобный способ: кошелёк в Telegram, другая криптовалюта или биржа.\n\n"
+    "⏳ Счёт действует до <b>{until}</b>.\n✅ После оплаты бот сам включит автоторговлю за 1–2 минуты.")
+XR_TEXTS["en"]["usdt_onetap_order"] = (
+    "💵 <b>Auto trading payment: {days} days</b>\n\nAmount: <b>{amount} USDT</b>\n\n"
+    "👇 Tap the pay button below and choose any way to pay: Telegram wallet, another crypto or an exchange.\n\n"
+    "⏳ The invoice is valid until <b>{until}</b>.\n✅ After payment the bot turns on auto trading by itself in 1–2 minutes.")
+XR_TEXTS["uz"]["usdt_onetap_order"] = (
+    "💵 <b>Avtosavdo toʻlovi: {days} kun</b>\n\nSumma: <b>{amount} USDT</b>\n\n"
+    "👇 Pastdagi toʻlov tugmasini bosing va qulay usulni tanlang: Telegramdagi hamyon, boshqa kriptovalyuta yoki birja.\n\n"
+    "⏳ Hisob <b>{until}</b> gacha amal qiladi.\n✅ Toʻlovdan soʻng bot avtosavdoni 1–2 daqiqada oʻzi yoqadi.")
+# включена оплата в одно касание (xRocket/CryptoBot): без упоминаний TRC20 и адреса
+XR_TEXTS["ru"].update({
+    "usdt_offer_onetap": ("💳 <b>Оплата автоторговли</b>\n\n{price} USDT за {days} дней. Нажмите «Оплатить» и выберите "
+                          "удобный способ: кошелёк в Telegram, криптовалюта или биржа. После оплаты бот сам включит автоторговлю."),
+    "usdt_price_onetap": "💳 Стоимость автоторговли: <b>{price} USDT</b> за {days} дней."})
+XR_TEXTS["en"].update({
+    "usdt_offer_onetap": ("💳 <b>Auto trading payment</b>\n\n{price} USDT for {days} days. Tap «Pay» and choose any way: "
+                          "Telegram wallet, crypto or an exchange. After payment the bot turns on auto trading by itself."),
+    "usdt_price_onetap": "💳 Auto trading price: <b>{price} USDT</b> for {days} days."})
+XR_TEXTS["uz"].update({
+    "usdt_offer_onetap": ("💳 <b>Avtosavdo toʻlovi</b>\n\n{price} USDT — {days} kunga. «Toʻlash» tugmasini bosing va qulay "
+                          "usulni tanlang: Telegramdagi hamyon, kriptovalyuta yoki birja. Toʻlovdan soʻng bot avtosavdoni oʻzi yoqadi."),
+    "usdt_price_onetap": "💳 Avtosavdo narxi: <b>{price} USDT</b> — {days} kunga."})
+for _lang, _texts in XR_TEXTS.items():
+    TEXTS[_lang].update(_texts)
+
 # новые языки: свой перевод поверх языка-запаски (ru или en), чтобы у каждого языка были все ключи
 for _code, _mod in LOCALES.items():
     TEXTS[_code] = {**TEXTS[_mod.FALLBACK], **_mod.TEXTS}
+
+# кнопка «Оплатить» (оплата в одно касание) — на каждом языке
+for _code, _txt in {
+        "ru": "💳 Оплатить", "en": "💳 Pay", "uz": "💳 Toʻlash", "ar": "💳 ادفع", "az": "💳 Ödə", "de": "💳 Bezahlen",
+        "es": "💳 Pagar", "fa": "💳 پرداخت", "fr": "💳 Payer", "hi": "💳 भुगतान करें", "id": "💳 Bayar",
+        "kk": "💳 Төлеу", "ky": "💳 Төлөө", "pt": "💳 Pagar", "tg": "💳 Пардохт", "tk": "💳 Töle", "tr": "💳 Öde",
+        "ur": "💳 ادائیگی کریں", "vi": "💳 Thanh toán"}.items():
+    if _code in TEXTS:
+        TEXTS[_code]["usdt_btn_onetap"] = _txt
 
 LANG_BUTTONS = tuple((code, TEXTS[code]["lang_name"]) for code in LANGS)

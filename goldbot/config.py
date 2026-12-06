@@ -252,6 +252,9 @@ class Config:
     # оплата той же заявки в одно касание через @CryptoBot (goldbot/cryptobot.py): токен Crypto Pay. Пусто — кнопки нет.
     cryptobot_token: str = os.getenv("CRYPTOBOT_TOKEN", "").strip()
     cryptobot_testnet: bool = os.getenv("CRYPTOBOT_TESTNET", "0").strip().lower() in ("1", "true", "yes", "on")
+    # то же через @xRocket (goldbot/xrocket.py), если CryptoBot недоступен: токен Rocket Pay. Пусто — кнопки нет.
+    xrocket_token: str = os.getenv("XROCKET_TOKEN", "").strip()
+    xrocket_api_url: str = os.getenv("XROCKET_API_URL", "").strip()   # пусто — https://pay.xrocket.tg
     # приглашение друзей: за каждые REF_FRIENDS друзей, которые начали пользоваться ботом, — REF_DAYS дней
     # автоторговли бесплатно; когда приглашённый друг впервые оплатит автоторговлю — ещё REF_PAID_DAYS дней (0 — выкл.)
     # конкурс приглашений: кто привёл больше всех друзей за календарный месяц (UTC), получает дни автоторговли —
