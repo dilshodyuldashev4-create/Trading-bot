@@ -2021,6 +2021,28 @@ CB_TEXTS: dict[str, dict[str, str]] = {
 for _lang, _texts in CB_TEXTS.items():
     TEXTS[_lang].update(_texts)
 
+# конкурс приглашений месяца
+CONTEST_TEXTS: dict[str, dict[str, str]] = {'ru': {'contest_head': '\n\n🏆 <b>Конкурс месяца</b>\nКто пригласит больше всех друзей до {date}, получит дни автоторговли бесплатно: {prizes} (от {min} друзей).',
+        'contest_row': '{place} {name} — {n}',
+        'contest_none': 'Пока никого — станьте первым!',
+        'contest_you': '\n\n👤 Вы: <b>{place}</b> место, {n} друзей в этом месяце.',
+        'contest_won': '🏆 <b>Вы заняли {place} место в конкурсе приглашений!</b> Друзей за месяц: {n}. Спасибо!',
+        'contest_off': 'Конкурс сейчас не проводится.'},
+ 'en': {'contest_head': '\n\n🏆 <b>Monthly contest</b>\nInvite the most friends before {date} and get free auto trading days: {prizes} (from {min} friends).',
+        'contest_row': '{place} {name} — {n}',
+        'contest_none': 'Nobody yet — be the first!',
+        'contest_you': '\n\n👤 You: place <b>{place}</b>, {n} friends this month.',
+        'contest_won': '🏆 <b>You took place {place} in the invite contest!</b> Friends this month: {n}. Thank you!',
+        'contest_off': 'There is no contest right now.'},
+ 'uz': {'contest_head': '\n\n🏆 <b>Oy tanlovi</b>\n{date} gacha eng koʻp doʻst taklif qilganlar bepul avtosavdo kunlarini oladi: {prizes} ({min} doʻstdan).',
+        'contest_row': '{place} {name} — {n}',
+        'contest_none': 'Hozircha hech kim yoʻq — birinchi boʻling!',
+        'contest_you': '\n\n👤 Siz: <b>{place}</b>-oʻrin, bu oy {n} doʻst.',
+        'contest_won': '🏆 <b>Siz taklif tanlovida {place}-oʻrinni egalladingiz!</b> Oy davomida doʻstlar: {n}. Rahmat!',
+        'contest_off': 'Hozir tanlov oʻtkazilmayapti.'}}
+for _lang, _texts in CONTEST_TEXTS.items():
+    TEXTS[_lang].update(_texts)
+
 # оплата через @xRocket (goldbot/xrocket.py)
 XR_TEXTS: dict[str, dict[str, str]] = {
     "ru": {"usdt_xr_btn": "🚀 Оплатить в xRocket — 1 касание",

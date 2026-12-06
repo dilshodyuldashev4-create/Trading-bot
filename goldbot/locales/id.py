@@ -422,3 +422,9 @@ WEBAPP.update({'chart_title': 'Grafik XAUUSD',
  'alerts_label': 'Peringatan',
  'alert_del': 'Hapus peringatan {price}?'})
 WEBAPP.update({"story_btn": '📲 Bagikan ke Story', "story_text": 'Sinyal emas gratis 👉 {link}'})
+TEXTS.update({'contest_head': '\n\n🏆 <b>Kontes bulan ini</b>\nYang mengundang teman terbanyak sebelum {date} mendapat hari trading otomatis gratis: {prizes} (minimal {min} teman).',
+ 'contest_row': '{place} {name} — {n}',
+ 'contest_none': 'Belum ada — jadilah yang pertama!',
+ 'contest_you': '\n\n👤 Anda: peringkat <b>{place}</b>, {n} teman bulan ini.',
+ 'contest_won': '🏆 <b>Anda meraih peringkat {place} dalam kontes undangan!</b> Teman bulan ini: {n}. Terima kasih!',
+ 'contest_off': 'Saat ini tidak ada kontes.'})

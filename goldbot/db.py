@@ -666,6 +666,14 @@ class DB:
             "ON r.id=u.referred_by WHERE u.lang IS NOT NULL GROUP BY r.id ORDER BY friends DESC LIMIT ?", (n,))
         return [dict(r) for r in await cur.fetchall()]
 
+    async def top_referrers_between(self, since: str, until: str, n: int = 10) -> list[dict]:
+        """Кто привёл больше всех друзей, пришедших (joined_at) в [since, until) — для конкурса месяца."""
+        cur = await self.conn.execute(
+            "SELECT r.id, r.first_name, COUNT(*) AS friends, MAX(u.joined_at) AS last FROM users u JOIN users r "
+            "ON r.id=u.referred_by WHERE u.lang IS NOT NULL AND u.joined_at>=? AND u.joined_at<? "
+            "GROUP BY r.id ORDER BY friends DESC, last ASC LIMIT ?", (since, until, n))
+        return [dict(r) for r in await cur.fetchall()]
+
     async def referred_total(self) -> int:
         cur = await self.conn.execute("SELECT COUNT(*) FROM users WHERE referred_by IS NOT NULL AND lang IS NOT NULL")
         return (await cur.fetchone())[0]

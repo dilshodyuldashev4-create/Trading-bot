@@ -422,3 +422,9 @@ WEBAPP.update({'chart_title': 'Графики XAUUSD',
  'alerts_label': 'Огоҳиҳо',
  'alert_del': 'Огоҳии {price}-ро нест мекунед?'})
 WEBAPP.update({"story_btn": '📲 Дар сторис мубодила', "story_text": 'Сигналҳои ройгони тилло 👉 {link}'})
+TEXTS.update({'contest_head': '\n\n🏆 <b>Озмуни моҳ</b>\nКасе, ки то {date} аз ҳама бештар дӯст даъват кунад, рӯзҳои ройгони савдои худкор мегирад: {prizes} (аз {min} дӯст).',
+ 'contest_row': '{place} {name} — {n}',
+ 'contest_none': 'Ҳоло ҳеҷ кас нест — аввалин шавед!',
+ 'contest_you': '\n\n👤 Шумо: ҷои <b>{place}</b>, дар ин моҳ {n} дӯст.',
+ 'contest_won': '🏆 <b>Шумо дар озмуни даъват ҷои {place}-ро гирифтед!</b> Дӯстон дар моҳ: {n}. Ташаккур!',
+ 'contest_off': 'Ҳоло озмун гузаронида намешавад.'})

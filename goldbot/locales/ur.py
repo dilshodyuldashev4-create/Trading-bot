@@ -414,3 +414,9 @@ WEBAPP.update({'chart_title': 'XAUUSD چارٹ',
  'alerts_label': 'الرٹس',
  'alert_del': 'الرٹ {price} حذف کریں؟'})
 WEBAPP.update({"story_btn": '📲 اسٹوری میں شیئر کریں', "story_text": 'سونے کے مفت سگنل 👉 {link}'})
+TEXTS.update({'contest_head': '\n\n🏆 <b>مہینے کا مقابلہ</b>\n{date} تک سب سے زیادہ دوستوں کو بلانے والے کو مفت آٹو ٹریڈنگ دن ملیں گے: {prizes} (کم از کم {min} دوست)۔',
+ 'contest_row': '{place} {name} — {n}',
+ 'contest_none': 'ابھی کوئی نہیں — پہلے بنیں!',
+ 'contest_you': '\n\n👤 آپ: <b>{place}</b> نمبر، اس مہینے {n} دوست۔',
+ 'contest_won': '🏆 <b>دعوت مقابلے میں آپ کا {place} نمبر آیا!</b> اس مہینے دوست: {n}۔ شکریہ!',
+ 'contest_off': 'ابھی کوئی مقابلہ نہیں ہے۔'})

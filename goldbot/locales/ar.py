@@ -414,3 +414,9 @@ WEBAPP.update({'chart_title': 'رسم XAUUSD',
  'alerts_label': 'التنبيهات',
  'alert_del': 'حذف التنبيه {price}؟'})
 WEBAPP.update({"story_btn": '📲 شارك في القصص', "story_text": 'إشارات ذهب مجانية 👉 {link}'})
+TEXTS.update({'contest_head': '\n\n🏆 <b>مسابقة الشهر</b>\nمن يدعو أكبر عدد من الأصدقاء قبل {date} يحصل على أيام تداول آلي مجانية: {prizes} (من {min} أصدقاء).',
+ 'contest_row': '{place} {name} — {n}',
+ 'contest_none': 'لا أحد بعد — كن الأول!',
+ 'contest_you': '\n\n👤 أنت: المركز <b>{place}</b>، {n} أصدقاء هذا الشهر.',
+ 'contest_won': '🏆 <b>حصلت على المركز {place} في مسابقة الدعوات!</b> أصدقاء هذا الشهر: {n}. شكرًا!',
+ 'contest_off': 'لا توجد مسابقة الآن.'})

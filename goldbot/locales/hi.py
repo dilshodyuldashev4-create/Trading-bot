@@ -414,3 +414,9 @@ WEBAPP.update({'chart_title': 'XAUUSD चार्ट',
  'alerts_label': 'अलर्ट',
  'alert_del': 'अलर्ट {price} हटाएँ?'})
 WEBAPP.update({"story_btn": '📲 स्टोरी में शेयर करें', "story_text": 'सोने के मुफ़्त सिग्नल 👉 {link}'})
+TEXTS.update({'contest_head': '\n\n🏆 <b>महीने की प्रतियोगिता</b>\n{date} तक सबसे ज़्यादा दोस्तों को बुलाने वाले को मुफ़्त ऑटो ट्रेडिंग दिन मिलेंगे: {prizes} (कम से कम {min} दोस्त)।',
+ 'contest_row': '{place} {name} — {n}',
+ 'contest_none': 'अभी कोई नहीं — पहले बनें!',
+ 'contest_you': '\n\n👤 आप: <b>{place}</b> स्थान, इस महीने {n} दोस्त।',
+ 'contest_won': '🏆 <b>आमंत्रण प्रतियोगिता में आपका {place} स्थान आया!</b> इस महीने दोस्त: {n}। धन्यवाद!',
+ 'contest_off': 'अभी कोई प्रतियोगिता नहीं है।'})
