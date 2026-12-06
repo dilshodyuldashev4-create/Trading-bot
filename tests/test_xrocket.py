@@ -16,16 +16,58 @@ from tests.test_usdt import WALLET
 
 
 class PureTests(unittest.TestCase):
-    def test_paid_time_amount(self):
-        invs = [{"id": 1, "status": "paid", "currency": "USDT", "amount": 100,
-                 "payments": [{"paymentAmount": 100, "paid": "2026-12-06T03:00:00.000Z"}]},
-                {"id": 2, "status": "active", "currency": "USDT"},
-                {"id": 3, "status": "paid", "currency": "TONCOIN"}]
-        self.assertEqual(list(xr.paid(invs)), [1])
-        self.assertEqual(xr.paid_ms(invs[0]), 1796526000000)
-        self.assertEqual(xr.paid_ms({}), 0)
-        self.assertEqual(xr.received(invs[0]), 100.0)
-        self.assertEqual(xr.received({"amount": 99.5}), 99.5)
+    def test_normalize(self):
+        cur = xr.norm_current({"id": "inv_9", "priceAmount": "100.00", "priceCurrency": "USDT", "status": "paid",
+                               "links": {"telegramBotLink": "https://t.me/xRocket?start=inv_9"}})
+        self.assertEqual((cur["id"], cur["link"], cur["amount"], cur["status"]),
+                         ("inv_9", "https://t.me/xRocket?start=inv_9", 100.0, "paid"))
+        leg = xr.norm_legacy({"id": 1, "status": "paid", "currency": "USDT", "amount": 100, "link": "L",
+                              "payments": [{"paymentAmount": 99.5, "paid": "2026-12-06T03:00:00.000Z"}]})
+        self.assertEqual((leg["id"], leg["amount"], leg["paid_ms"]), ("1", 99.5, 1796526000000))
+        invs = [cur, leg, {"id": "2", "status": "active", "currency": "USDT"},
+                {"id": "3", "status": "paid", "currency": "TONCOIN"}]
+        self.assertEqual(list(xr.paid(invs)), ["inv_9", "1"])
+        self.assertGreater(xr.paid_ms(cur), 0)                 # нет времени оплаты — сейчас
+
+    def test_falls_back_to_legacy_and_remembers(self):
+        calls = []
+
+        async def http(self_, api, method, path, body=None, params=None):
+            calls.append((api, path))
+            if api == "current":
+                raise xr.XRocketAuthError("401 Unauthorized", 401)
+            return {"id": 5, "link": "https://t.me/xrocket?start=inv_5", "status": "active", "currency": "USDT"}
+
+        async def go():
+            xr._works.clear()
+            with mock.patch.object(xr.XRocketPay, "_http", http):
+                c = xr.XRocketPay("legacy-key")
+                inv = await c.create_invoice(100, "d", "usdt:1", 7200)
+                self.assertEqual((inv["id"], inv["link"]), ("5", "https://t.me/xrocket?start=inv_5"))
+                await c.invoice("5")
+            self.assertEqual(calls, [("current", "/invoices"), ("legacy", "/tg-invoices"), ("legacy", "/tg-invoices/5")])
+        asyncio.run(go())
+
+    def test_current_api_body_and_retry_on_400(self):
+        bodies = []
+
+        async def http(self_, api, method, path, body=None, params=None):
+            bodies.append(dict(body))
+            if len(bodies) == 1:
+                raise xr.XRocketError("400 bad field", 400)
+            return {"id": "inv_7", "priceAmount": "100.00", "priceCurrency": "USDT", "status": "active",
+                    "links": {"telegramBotLink": "https://t.me/xRocket?start=inv_7"}}
+
+        async def go():
+            xr._works.clear()
+            with mock.patch.object(xr.XRocketPay, "_http", http):
+                inv = await xr.XRocketPay("k").create_invoice(100, "d", "usdt:1", 7200)
+            self.assertEqual(inv["id"], "inv_7")
+            self.assertEqual(bodies[0]["priceAmount"], "100.00")
+            self.assertEqual(bodies[0]["expiresIn"], 7_200_000)
+            self.assertTrue(bodies[0]["clientInvoiceId"].startswith("usdt-1-"))
+            self.assertNotIn("expiresIn", bodies[1])
+        asyncio.run(go())
 
 
 class FlowTests(unittest.TestCase):
@@ -48,7 +90,7 @@ class FlowTests(unittest.TestCase):
                 app.fmt_dt = lambda dt: "DT"
                 await db.add_user(7, "trader", "Ali")
                 await db.set_lang(7, "ru")
-                create = mock.AsyncMock(return_value={"id": 77, "link": "https://t.me/xrocket?start=inv_77"})
+                create = mock.AsyncMock(return_value={"id": "inv_77", "link": "https://t.me/xrocket?start=inv_77"})
                 with mock.patch.object(xr.XRocketPay, "create_invoice", create):
                     await app.usdt_new_order(7, 7, "ru", None)
                     await app.usdt_new_order(7, 7, "ru", None)   # та же заявка — новый счёт не создаётся
@@ -61,11 +103,10 @@ class FlowTests(unittest.TestCase):
                 self.assertEqual(kb[0][0].url, "https://t.me/xrocket?start=inv_77")
                 self.assertIsNone(kb[1][0].url)                    # кнопки CryptoBot нет — токена нет
                 o = (await db.usdt_pending(7))[0]
-                self.assertEqual(o["xr_invoice"], 77)
+                self.assertEqual(o["xr_invoice"], "inv_77")
 
-                active = [{"id": 77, "status": "active", "currency": "USDT", "amount": 100}]
-                paid = [{"id": 77, "status": "paid", "currency": "USDT", "amount": 100,
-                         "payments": [{"paymentAmount": 100, "paid": "2026-12-06T03:00:00Z"}]}]
+                active = [{"id": "inv_77", "status": "active", "currency": "USDT", "amount": 100.0, "paid_ms": 0}]
+                paid = [{"id": "inv_77", "status": "paid", "currency": "USDT", "amount": 100.0, "paid_ms": 0}]
                 with mock.patch.object(usdt.TronGrid, "incoming", mock.AsyncMock(return_value=[])):
                     with mock.patch.object(xr.XRocketPay, "invoices", mock.AsyncMock(return_value=active)):
                         self.assertEqual(await app.usdt_check(), 0)
@@ -74,7 +115,7 @@ class FlowTests(unittest.TestCase):
                         self.assertEqual(await app.usdt_check(), 0)
                 o = await db.usdt_get(o["id"])
                 self.assertEqual(o["status"], "paid")
-                self.assertEqual(o["tx_id"], "xrocket:77")
+                self.assertEqual(o["tx_id"], "xrocket:inv_77")
                 self.assertEqual(await db.take_usdt_conn(7), 30)
                 admin = [x[1] for x in app.bot.sent if x[0] == 999]
                 self.assertEqual(len(admin), 1)

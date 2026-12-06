@@ -1305,7 +1305,9 @@ class App:
             inv = await xr.XRocketPay(config.xrocket_token, config.xrocket_api_url).create_invoice(
                 await self.usdt_price_for(uid), f"Auto trading · {o['days']} days · XAUUSD Gold",
                 f"usdt:{o['id']}", (o["expires_ms"] - int(time.time() * 1000)) // 1000)
-            await self.db.usdt_set_xrocket(o["id"], int(inv["id"]), inv["link"])
+            if not inv.get("id") or not inv.get("link"):
+                raise xr.XRocketError(f"no id/link in {inv}")
+            await self.db.usdt_set_xrocket(o["id"], inv["id"], inv["link"])
         except Exception as e:  # noqa: BLE001
             log.warning("xrocket invoice for order %s: %s", o["id"], e)
             return o
@@ -1391,7 +1393,7 @@ class App:
 
     async def xrocket_check(self, orders: list[dict]) -> int:
         """Засчитывает заявки, счёт xRocket которых оплачен."""
-        withxr = {int(o["xr_invoice"]): o for o in orders if o.get("xr_invoice") and o.get("status") != "paid"}
+        withxr = {str(o["xr_invoice"]): o for o in orders if o.get("xr_invoice") and o.get("status") != "paid"}
         if not config.xrocket_token or not withxr:
             return 0
         try:
@@ -1402,7 +1404,7 @@ class App:
         done = 0
         for iid, inv in xr.paid(invs).items():
             o = withxr.get(iid)
-            if o and await self.usdt_grant(o, f"xrocket:{iid}", xr.paid_ms(inv) or int(time.time() * 1000),
+            if o and await self.usdt_grant(o, f"xrocket:{iid}", xr.paid_ms(inv),
                                            usdt.to_units(xr.received(inv)), via="xRocket"):
                 done += 1
         return done
