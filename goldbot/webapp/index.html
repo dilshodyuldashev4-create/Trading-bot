@@ -110,6 +110,7 @@ input{font:inherit;color:inherit}
 /* сегменты, фильтры */
 .seg{display:flex;background:var(--card);border:1px solid var(--line2);border-radius:14px;padding:4px;gap:4px}
 .seg button{flex:1;padding:9px 4px;border-radius:10px;font-size:13px;font-weight:700;color:var(--muted);transition:.25s}
+.seg.langs{flex-wrap:wrap}.seg.langs button{flex:1 0 30%}
 .seg button.on{background:var(--gold);color:#1b1404;box-shadow:0 4px 16px #e2a93055}
 .chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
 .chips::-webkit-scrollbar{display:none}
@@ -350,7 +351,7 @@ let learnDone = new Set(), lesson = null, quiz = {}, calcS = null, learnTab = "t
 function tr(k, v) { let s = T[k] ?? k; if (v) for (const [a, b] of Object.entries(v)) s = s.split("{" + a + "}").join(b); return s; }
 function haptic(kind = "light") { try { if (["success","error","warning"].includes(kind)) tg.HapticFeedback.notificationOccurred(kind); else if (kind === "sel") tg.HapticFeedback.selectionChanged(); else tg.HapticFeedback.impactOccurred(kind); } catch (e) {} }
 function toast(msg, kind) { const el = $("#toast"); el.textContent = msg; el.classList.add("on"); if (kind) haptic(kind); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("on"), 2600); }
-const loc = () => ({ ru: "ru-RU", en: "en-GB", uz: "uz-Latn-UZ" }[S?.lang] || "ru-RU");
+const loc = () => ({ ru: "ru-RU", en: "en-GB", uz: "uz-Latn-UZ", tr: "tr-TR", kk: "kk-KZ", ky: "ky-KG", tg: "tg-TJ", ar: "ar-u-nu-latn", es: "es-ES", hi: "hi-IN-u-nu-latn", id: "id-ID", az: "az-Latn-AZ", tk: "tk-TM", fa: "fa-IR-u-nu-latn", ur: "ur-PK-u-nu-latn", pt: "pt-BR", fr: "fr-FR", de: "de-DE", vi: "vi-VN" }[S?.lang] || "ru-RU");
 function fmtDate(iso, time = true) {
   if (!iso) return "";
   const o = { day: "2-digit", month: "2-digit", timeZone: S.tz }; if (time) { o.hour = "2-digit"; o.minute = "2-digit"; o.hour12 = false; } else o.year = "numeric";
@@ -374,7 +375,7 @@ async function call(path, body, okMsg) {
   catch (e) { toast(T.error || "Error", "error"); return null; }
   finally { busy = false; }
 }
-function apply(j) { S = j; T = j.t; document.documentElement.lang = j.lang; renderAll(); }
+function apply(j) { S = j; T = j.t; document.documentElement.lang = j.lang; document.documentElement.dir = ["ar", "fa", "ur"].includes(j.lang) ? "rtl" : "ltr"; renderAll(); }
 
 /* ── навигация ── */
 function go(p) {
@@ -832,7 +833,7 @@ function block(b) {
   return "";
 }
 function plansTable() {
-  const pct = v => (+v).toString().replace(".", S.lang === "en" ? "." : ",") + "%";
+  const pct = v => (+v).toString().replace(".", ["en", "hi", "ar", "fa", "ur"].includes(S.lang) ? "." : ",") + "%";
   let h = `<div class="pl"><div class="hd n">${esc(tr("pl_plan"))}</div><div class="hd">${esc(tr("pl_target"))}</div><div class="hd">${esc(tr("pl_daily"))}</div><div class="hd">${esc(tr("pl_total"))}</div><div class="hd">${esc(tr("pl_days"))}</div>`;
   for (const p of S.plans) {
     const tg_ = Object.values(p.targets);
@@ -934,7 +935,7 @@ function renderProfile() {
     ${u.lot != null ? `<div class="kpis mt" style="grid-template-columns:repeat(3,1fr)"><div class="kpi"><b class="num goldtxt">${u.lot.toFixed(2)}</b><span>${esc(tr("lot"))}</span></div>
       <div class="kpi"><b class="num neg">−$${Math.round(u.lot_loss)}</b><span>${esc(tr("if_sl"))}</span></div>
       <div class="kpi"><b class="num pos">+$${Math.round(u.lot_profit)}</b><span>${esc(tr("if_tp"))}</span></div></div>` : ""}</div>`;
-  h += `<div class="card"><h3>🌐 ${esc(tr("language"))}</h3><div class="seg" id="langSeg">${S.langs.map(l => `<button data-l="${l.code}" class="${l.code === S.lang ? "on" : ""}">${esc(l.name)}</button>`).join("")}</div></div>`;
+  h += `<div class="card"><h3>🌐 ${esc(tr("language"))}</h3><div class="seg langs" id="langSeg">${S.langs.map(l => `<button data-l="${l.code}" class="${l.code === S.lang ? "on" : ""}">${esc(l.name)}</button>`).join("")}</div></div>`;
   h += `<button class="btn ghost" onclick="tg && tg.close()">💬 ${esc(tr("open_chat"))}</button><p class="note">${esc(tr("app_note"))}</p></div>`;
   const el = $("#p-profile"); el.innerHTML = h; animate(el);
   $("#langSeg").onclick = e => { const b = e.target.closest("button"); if (b && b.dataset.l !== S.lang) call("settings", { lang: b.dataset.l }, null).then(j => j && toast(T.saved, "success")); };

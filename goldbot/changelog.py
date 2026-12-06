@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from .i18n import DEFAULT, norm
+from .i18n import DEFAULT, base, norm
 
 log = logging.getLogger(__name__)
 
@@ -23,6 +23,34 @@ LOGO = Path(__file__).parent / "assets" / "logo.jpg"
 CAPTION_LIMIT = 1024  # подпись к фото в Telegram
 
 RELEASES: list[dict] = [
+    {
+        "version": "2026-12-05.1",
+        "ru": ["🌐 Бот теперь говорит на 19 языках: русский, английский, узбекский, турецкий, казахский, кыргызский, "
+               "таджикский, азербайджанский, туркменский, арабский, персидский, урду, хинди, испанский, португальский, "
+               "французский, немецкий, индонезийский и вьетнамский. Сменить язык: /language"],
+        "en": ["🌐 The bot now speaks 19 languages: Russian, English, Uzbek, Turkish, Kazakh, Kyrgyz, Tajik, Azerbaijani, "
+               "Turkmen, Arabic, Persian, Urdu, Hindi, Spanish, Portuguese, French, German, Indonesian and Vietnamese. "
+               "Change the language: /language"],
+        "uz": ["🌐 Bot endi 19 tilda gapiradi: rus, ingliz, oʻzbek, turk, qozoq, qirgʻiz, tojik, ozarbayjon, turkman, "
+               "arab, fors, urdu, hind, ispan, portugal, fransuz, nemis, indonez va vyetnam tillarida. "
+               "Tilni oʻzgartirish: /language"],
+        "tr": ["🌐 Bot artık 19 dil konuşuyor, Türkçe de dahil. Dili değiştirmek için: /language"],
+        "kk": ["🌐 Бот енді 19 тілде сөйлейді, соның ішінде қазақша. Тілді ауыстыру: /language"],
+        "ky": ["🌐 Бот эми 19 тилде сүйлөйт, анын ичинде кыргызча. Тилди алмаштыруу: /language"],
+        "tg": ["🌐 Бот акнун бо 19 забон гап мезанад, аз ҷумла тоҷикӣ. Иваз кардани забон: /language"],
+        "az": ["🌐 Bot artıq 19 dildə danışır, o cümlədən Azərbaycan dilində. Dili dəyişmək: /language"],
+        "tk": ["🌐 Bot indi 19 dilde gürleýär, şol sanda türkmen dilinde. Dili üýtgetmek: /language"],
+        "ar": ["🌐 البوت يتحدث الآن 19 لغة، منها العربية. لتغيير اللغة: /language"],
+        "fa": ["🌐 ربات اکنون به ۱۹ زبان صحبت می‌کند، از جمله فارسی. تغییر زبان: /language"],
+        "ur": ["🌐 بوٹ اب 19 زبانیں بولتا ہے، جن میں اردو بھی شامل ہے۔ زبان بدلیں: /language"],
+        "hi": ["🌐 बॉट अब 19 भाषाओं में बात करता है, जिनमें हिन्दी भी है। भाषा बदलें: /language"],
+        "es": ["🌐 El bot ahora habla 19 idiomas, entre ellos el español. Cambiar el idioma: /language"],
+        "pt": ["🌐 O bot agora fala 19 idiomas, incluindo o português. Mudar o idioma: /language"],
+        "fr": ["🌐 Le bot parle désormais 19 langues, dont le français. Changer de langue : /language"],
+        "de": ["🌐 Der Bot spricht jetzt 19 Sprachen, darunter Deutsch. Sprache ändern: /language"],
+        "id": ["🌐 Bot kini berbicara dalam 19 bahasa, termasuk Bahasa Indonesia. Ganti bahasa: /language"],
+        "vi": ["🌐 Bot giờ nói được 19 ngôn ngữ, trong đó có tiếng Việt. Đổi ngôn ngữ: /language"],
+    },
     {
         "version": "2026-11-27.4",
         "ru": [
@@ -410,11 +438,43 @@ HEAD = {
     "ru": "🚀 <b>XAUUSD GOLD — новая версия бота!</b>\n\nЧто нового:",
     "en": "🚀 <b>XAUUSD GOLD — a new version of the bot!</b>\n\nWhat's new:",
     "uz": "🚀 <b>XAUUSD GOLD — botning yangi versiyasi!</b>\n\nNimalar yangi:",
+    "tr": "🚀 <b>XAUUSD GOLD — botun yeni sürümü!</b>\n\nYenilikler:",
+    "kk": "🚀 <b>XAUUSD GOLD — боттың жаңа нұсқасы!</b>\n\nНе жаңа:",
+    "ky": "🚀 <b>XAUUSD GOLD — боттун жаңы версиясы!</b>\n\nЭмне жаңы:",
+    "tg": "🚀 <b>XAUUSD GOLD — версияи нави бот!</b>\n\nЧӣ нав аст:",
+    "ar": "🚀 <b>XAUUSD GOLD — إصدار جديد من البوت!</b>\n\nما الجديد:",
+    "es": "🚀 <b>XAUUSD GOLD — ¡nueva versión del bot!</b>\n\nNovedades:",
+    "hi": "🚀 <b>XAUUSD GOLD — बॉट का नया संस्करण!</b>\n\nक्या नया है:",
+    "id": "🚀 <b>XAUUSD GOLD — versi baru bot!</b>\n\nApa yang baru:",
+    "az": "🚀 <b>XAUUSD GOLD — botun yeni versiyası!</b>\n\nYeniliklər:",
+    "tk": "🚀 <b>XAUUSD GOLD — botuň täze wersiýasy!</b>\n\nTäzelikler:",
+    "fa": "🚀 <b>XAUUSD GOLD — نسخه جدید ربات!</b>\n\nچه چیزی جدید است:",
+    "ur": "🚀 <b>XAUUSD GOLD — بوٹ کا نیا ورژن!</b>\n\nنیا کیا ہے:",
+    "pt": "🚀 <b>XAUUSD GOLD — nova versão do bot!</b>\n\nNovidades:",
+    "fr": "🚀 <b>XAUUSD GOLD — nouvelle version du bot !</b>\n\nNouveautés :",
+    "de": "🚀 <b>XAUUSD GOLD — neue Version des Bots!</b>\n\nNeuigkeiten:",
+    "vi": "🚀 <b>XAUUSD GOLD — phiên bản mới của bot!</b>\n\nCó gì mới:",
 }
 FOOT = {
     "ru": "👉 Чтобы пользоваться новыми функциями, нажмите /start",
     "en": "👉 To use the new features, press /start",
     "uz": "👉 Yangi funksiyalardan foydalanish uchun /start ni bosing",
+    "tr": "👉 Yeni özellikleri kullanmak için /start tuşuna basın",
+    "kk": "👉 Жаңа мүмкіндіктерді пайдалану үшін /start басыңыз",
+    "ky": "👉 Жаңы мүмкүнчүлүктөрдү колдонуу үчүн /start басыңыз",
+    "tg": "👉 Барои истифодаи имкониятҳои нав /start-ро пахш кунед",
+    "ar": "👉 لاستخدام الميزات الجديدة اضغط /start",
+    "es": "👉 Para usar las novedades, pulsa /start",
+    "hi": "👉 नई सुविधाओं का उपयोग करने के लिए /start दबाएँ",
+    "id": "👉 Untuk memakai fitur baru, tekan /start",
+    "az": "👉 Yeni funksiyalardan istifadə etmək üçün /start basın",
+    "tk": "👉 Täze mümkinçiliklerden peýdalanmak üçin /start basyň",
+    "fa": "👉 برای استفاده از امکانات جدید /start را بزنید",
+    "ur": "👉 نئی سہولیات استعمال کرنے کے لیے /start دبائیں",
+    "pt": "👉 Para usar as novidades, toque em /start",
+    "fr": "👉 Pour utiliser les nouveautés, appuyez sur /start",
+    "de": "👉 Um die neuen Funktionen zu nutzen, tippen Sie auf /start",
+    "vi": "👉 Để dùng tính năng mới, nhấn /start",
 }
 
 
@@ -424,9 +484,10 @@ def latest() -> dict | None:
 
 def release_text(release: dict, lang: str | None) -> str:
     lang = norm(lang)
-    items = release.get(lang) or release[DEFAULT]
+    items = release.get(lang) or release.get(base(lang)) or release[DEFAULT]
     lines = "\n".join(f"• {x}" for x in items)
-    return f"{HEAD.get(lang, HEAD[DEFAULT])}\n\n{lines}\n\n{FOOT.get(lang, FOOT[DEFAULT])}"
+    b = base(lang)
+    return f"{HEAD.get(lang, HEAD.get(b, HEAD[DEFAULT]))}\n\n{lines}\n\n{FOOT.get(lang, FOOT.get(b, FOOT[DEFAULT]))}"
 
 
 def find(version: str) -> dict | None:

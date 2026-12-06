@@ -30,7 +30,7 @@ class I18nTests(unittest.TestCase):
 
     def test_unknown_language_falls_back_to_russian(self):
         self.assertEqual(i18n.t(None, "btn_sub"), "💎 Подписка")
-        self.assertEqual(i18n.t("de", "btn_sub"), "💎 Подписка")
+        self.assertEqual(i18n.t("xx", "btn_sub"), "💎 Подписка")
 
     def test_signal_and_impact_translated(self):
         st = STRATEGIES["combo"]
@@ -88,3 +88,41 @@ class NewsTranslateTests(unittest.TestCase):
         self.assertFalse(CORE.search("Trump Admin cancels Billion-Dollar Solar Project"))
         svc = NewsService((), "m")
         self.assertEqual(asyncio.run(svc._translate(["Gold up"], "en")), ["Gold up"])
+
+
+class ExtraLanguagesTests(unittest.TestCase):
+    """Новые языки из goldbot/locales: перевод подписчицкой части, плейсхолдеры, мини-приложение."""
+    SKIP = ("at_", "prop_", "ps_", "usdt_")   # длинные тексты автоторговли/проп/оплаты — из языка-запаски
+
+    def test_locales_translate_user_texts_with_same_placeholders(self):
+        from goldbot import webapp_texts
+        fields = lambda s: {f for _, f, _, _ in string.Formatter().parse(s) if f}  # noqa: E731
+        en, wen = i18n.TEXTS["en"], webapp_texts.TEXTS["en"]
+        for code, mod in i18n.LOCALES.items():
+            self.assertIn(mod.FALLBACK, i18n.BASE_LANGS, code)
+            self.assertFalse(set(mod.TEXTS) - set(en), code)
+            missing = [k for k in en if not k.startswith(self.SKIP) and k not in mod.TEXTS]
+            self.assertEqual(missing, [], code)
+            for k, v in mod.TEXTS.items():
+                self.assertEqual(fields(v), fields(en[k]), f"{code}:{k}")
+            self.assertEqual(set(mod.WEBAPP), set(wen), code)
+            for k, v in mod.WEBAPP.items():
+                self.assertEqual(fields(v), fields(wen[k]), f"{code}:web:{k}")
+
+    def test_language_menu_and_buttons(self):
+        self.assertEqual(len(i18n.LANG_BUTTONS), len(i18n.LANGS))
+        self.assertIn(("tr", "🇹🇷 Türkçe"), i18n.LANG_BUTTONS)
+        self.assertIn("Тілді таңдаңыз", i18n.CHOOSE)
+        self.assertIn("📊 Sinyal", i18n.variants("btn_signal"))
+        self.assertIn("📊 Señal", i18n.variants("btn_signal"))
+        # непереведённое берётся из языка-запаски: казахский — русский, испанский — английский
+        self.assertEqual(i18n.t("kk", "at_broker"), i18n.t("ru", "at_broker"))
+        self.assertEqual(i18n.t("es", "at_broker"), i18n.t("en", "at_broker"))
+        self.assertEqual(i18n.base("hi"), "en")
+        self.assertEqual(i18n.base("tg"), "ru")
+
+    def test_signal_in_new_languages(self):
+        st = STRATEGIES["combo"]
+        self.assertIn("Giriş: <b>2900.00</b>", format_signal(st, 1, 2900, 2890, 2920, 100, 200, "now", "tr"))
+        self.assertIn("Entrada: <b>2900.00</b>", format_signal(st, 1, 2900, 2890, 2920, 100, 200, "now", "es"))
+        self.assertIn("الدخول", format_signal(st, -1, 2900, 2910, 2880, 100, 200, "now", "ar"))

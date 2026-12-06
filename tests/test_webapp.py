@@ -74,7 +74,7 @@ class InitDataTests(unittest.TestCase):
                        len(b.get("rows") or [])) for b in x["blocks"]]) for x in ls]
         base = shape(LESSONS["ru"])
         self.assertGreaterEqual(len(base), 7)
-        for lang in TEXTS:
+        for lang in LESSONS:   # новые языки берут уроки из языка-запаски (ru/en)
             self.assertEqual(shape(LESSONS[lang]), base, lang)
 
     def test_lessons_content_valid(self):

@@ -11,6 +11,8 @@
 """
 from __future__ import annotations
 
+from .i18n import base
+
 # уровни: id, иконка, название на трёх языках
 LEVELS = [
     {"id": 1, "icon": "🟢", "ru": "Основы", "en": "Basics", "uz": "Asoslar"},
@@ -231,7 +233,7 @@ async def check_videos(session, timeout: float = 10) -> set[str]:
 
 
 def _lang(lang: str | None) -> str:
-    return lang if lang in TEXTS else "ru"
+    return lang if lang in TEXTS else base(lang)
 
 
 def watch_url(yt: str) -> str:

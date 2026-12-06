@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from .i18n import t
+from .i18n import LOCALES, base, t
 from .results import signal_pips
 
 CAPTION_MAX = 1024          # лимит подписи к фото в Telegram
@@ -147,6 +147,9 @@ LABELS = {
 }
 
 
+LABELS.update({c: {**LABELS["en"], **m.IMG_DAILY} for c, m in LOCALES.items() if hasattr(m, "IMG_DAILY")})
+
+
 def exit_price(s: dict) -> float | None:
     st = s["status"]
     return {"tp": s["tp"], "sl": s["sl"], "be": s["entry"]}.get(st, s.get("exit_price"))
@@ -162,7 +165,7 @@ def render_daily(day: DaySummary, lang: str, tz: str, date: str) -> bytes:
 
     from .chart import BG, CYAN, GOLD, GREEN, GRID, RED, TXT
 
-    L = LABELS.get(lang, LABELS["ru"])
+    L = LABELS.get(lang) or LABELS[base(lang)]
     CARD, MUTED = "#171e2a", "#8a93a6"
     closed = [r for r in day.closed if r.pips is not None]
     n = len(day.rows)

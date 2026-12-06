@@ -1,10 +1,19 @@
-"""Тексты бота на трёх языках: русский, английский, узбекский (латиница)."""
+"""Тексты бота: русский, английский, узбекский (латиница) здесь, остальные языки — в goldbot/locales/<код>.py.
+
+В файле языка переведено всё, что видит обычный подписчик; чего там нет (длинные тексты автоторговли,
+проп-счетов и оплаты) — берётся из языка FALLBACK этого файла (ru или en)."""
 from __future__ import annotations
 
+from importlib import import_module
+
 DEFAULT = "ru"
-LANGS = ("en", "ru", "uz")
-LANG_BUTTONS = (("en", "🇬🇧 English"), ("ru", "🇷🇺 Русский"), ("uz", "🇺🇿 Oʻzbekcha"))
-CHOOSE = "🌐 Выберите язык\n🌐 Choose your language\n🌐 Tilni tanlang"
+BASE_LANGS = ("en", "ru", "uz")
+# порядок = порядок кнопок выбора языка
+EXTRA_LANGS = ("tr", "kk", "ky", "tg", "az", "tk", "ar", "fa", "ur", "hi", "es", "pt", "fr", "de", "id", "vi")
+LOCALES = {code: import_module(f".locales.{code}", __package__) for code in EXTRA_LANGS}
+LANGS = BASE_LANGS + EXTRA_LANGS
+CHOOSE = "\n".join(["🌐 Выберите язык", "🌐 Choose your language", "🌐 Tilni tanlang"]
+                   + [f"🌐 {m.CHOOSE}" for m in LOCALES.values()])
 
 TEXTS: dict[str, dict[str, str]] = {
     # ── русский ──────────────────────────────────────────────────────────────
@@ -1134,6 +1143,12 @@ def norm(lang: str | None) -> str:
     return lang if lang in TEXTS else DEFAULT
 
 
+def base(lang: str | None) -> str:
+    """Ближайший из ru/en/uz — для частей, переведённых только на них (картинки, уроки, видеокурс, changelog)."""
+    lang = norm(lang)
+    return LOCALES[lang].FALLBACK if lang in LOCALES else lang
+
+
 def t(lang: str | None, key: str, **kw) -> str:
     s = TEXTS[norm(lang)].get(key) or TEXTS[DEFAULT][key]
     return s.format(**kw) if kw else s
@@ -1939,3 +1954,10 @@ RISK_TEXTS: dict[str, dict[str, str]] = {
 }
 for _lang, _texts in RISK_TEXTS.items():
     TEXTS[_lang].update(_texts)
+
+
+# новые языки: свой перевод поверх языка-запаски (ru или en), чтобы у каждого языка были все ключи
+for _code, _mod in LOCALES.items():
+    TEXTS[_code] = {**TEXTS[_mod.FALLBACK], **_mod.TEXTS}
+
+LANG_BUTTONS = tuple((code, TEXTS[code]["lang_name"]) for code in LANGS)
