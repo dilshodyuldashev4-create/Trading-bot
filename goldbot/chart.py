@@ -10,6 +10,8 @@ import matplotlib.pyplot as plt  # noqa: E402
 import mplfinance as mpf  # noqa: E402
 import pandas as pd  # noqa: E402
 
+from .i18n import LOCALES, base  # noqa: E402
+
 BG, GRID, TXT = "#0f141c", "#1f2633", "#d1d4dc"
 GREEN, RED, GOLD, CYAN = "#26c281", "#f23645", "#ffd600", "#00bcd4"
 
@@ -80,6 +82,9 @@ STATS_LABELS = {
 }
 
 
+STATS_LABELS.update({c: {**STATS_LABELS["en"], **m.IMG_STATS} for c, m in LOCALES.items() if hasattr(m, "IMG_STATS")})
+
+
 def render_stats(rows: list[dict], lang: str = "ru", tz: str = "UTC", pip: float = 0.10,
                  last: int = 10, title: str | None = None) -> bytes:
     """Картинка-отчёт: карточки (сигналы, винрейт, TP/SL, итог), кривая результата, таблица последних сделок.
@@ -91,7 +96,7 @@ def render_stats(rows: list[dict], lang: str = "ru", tz: str = "UTC", pip: float
 
     from matplotlib.patches import FancyBboxPatch
 
-    L = STATS_LABELS.get(lang, STATS_LABELS["ru"])
+    L = STATS_LABELS.get(lang) or STATS_LABELS[base(lang)]
     CARD, MUTED = "#171e2a", "#8a93a6"
     chron = list(reversed(rows))
     from .results import signal_pips

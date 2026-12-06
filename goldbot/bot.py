@@ -41,7 +41,7 @@ from .config import config
 from .db import DB, now
 from .chart import render_signal, render_stats
 from .engine import NewSignal, SignalEngine, market_open, next_open, parse_hhmm
-from .i18n import CHOOSE, LANG_BUTTONS, norm, t, variants
+from .i18n import CHOOSE, LANG_BUTTONS, LANGS, norm, t, variants
 from .data import PIP
 from .lots import fmt_usd, lot_for, money, parse_capital
 from .market import Failover, make_provider
@@ -72,8 +72,8 @@ MENU_TEXTS = APP_OLD_TEXTS | frozenset().union(*(variants(k) for k in (
     "btn_fundednext", "btn_app_menu", "btn_lessons", "btn_invite", "btn_chart")))
 
 
-LANG_KB = InlineKeyboardMarkup(inline_keyboard=[
-    [InlineKeyboardButton(text=label, callback_data=f"lang:{code}")] for code, label in LANG_BUTTONS])
+_LANG_BTNS = [InlineKeyboardButton(text=label, callback_data=f"lang:{code}") for code, label in LANG_BUTTONS]
+LANG_KB = InlineKeyboardMarkup(inline_keyboard=[_LANG_BTNS[i:i + 2] for i in range(0, len(_LANG_BTNS), 2)])
 
 ADMIN_KB = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text="📈 Статистика", callback_data="adm:stats"),
@@ -696,6 +696,7 @@ class App:
         lang = await self.chan_lang()
         langs = [InlineKeyboardButton(text=("• " if code == lang else "") + label, callback_data=f"chan:lang:{code}")
                  for code, label in LANG_BUTTONS]
+        lang_rows = [langs[i:i + 3] for i in range(0, len(langs), 3)]
         if cid is None:
             text = ("📢 <b>Telegram-канал не подключён</b>\n\n"
                     "1. Создайте канал в Telegram (открытый или закрытый).\n"
@@ -704,7 +705,7 @@ class App:
                     "3. Бот сам напишет вам сюда, что канал подключён.\n\n"
                     "После этого в канал будет уходить всё, что получают подписчики: сигналы, фиксация и безубыток, "
                     "итоги сделок, отчёты, утренние разборы и новости.")
-            return text, InlineKeyboardMarkup(inline_keyboard=[langs])
+            return text, InlineKeyboardMarkup(inline_keyboard=lang_rows)
         try:
             chat = await self.bot.get_chat(cid)
             name = html.escape(chat.title or str(cid))
@@ -714,7 +715,7 @@ class App:
                 "Туда уходит всё, что получают подписчики: сигналы, фиксация и безубыток, итоги сделок, отчёты, "
                 "утренние разборы и новости. Язык постов — ниже.")
         return text, InlineKeyboardMarkup(inline_keyboard=[
-            langs,
+            *lang_rows,
             [InlineKeyboardButton(text="📨 Тестовый пост", callback_data="chan:test")],
             [InlineKeyboardButton(text="⛔️ Отключить канал", callback_data="chan:off")]])
 
@@ -2500,7 +2501,7 @@ class App:
 
         def vc_lesson_kb(lang: str, n: int) -> InlineKeyboardMarkup:
             rows = [[_btn(a, d) for a, d in row] for row in vc.lesson_buttons(lang, n)]
-            rows.append([InlineKeyboardButton(text=vc.TEXTS[lang]["btn_watch"], url=vc.watch_url(vc.active()[n - 1]["yt"]))])
+            rows.append([InlineKeyboardButton(text=vc.TEXTS[vc._lang(lang)]["btn_watch"], url=vc.watch_url(vc.active()[n - 1]["yt"]))])
             return InlineKeyboardMarkup(inline_keyboard=rows)
 
         @r.message(F.text.in_(variants("btn_lessons")))
@@ -3621,7 +3622,7 @@ class App:
                 pnl[x["user_id"]] = pnl.get(x["user_id"], 0.0) + money(x["lot"], abs(v)) * (1 if v >= 0 else -1)
         images: dict[str, bytes] = {}
         if rows:
-            for lang in ("ru", "en", "uz"):
+            for lang in LANGS:
                 try:
                     images[lang] = await asyncio.to_thread(render_stats, list(reversed(rows)), lang,
                                                            config.display_tz, PIP, 10, t(lang, "weekly_title"))
@@ -3686,7 +3687,7 @@ class App:
             if v is not None:
                 pnl[x["user_id"]] = pnl.get(x["user_id"], 0.0) + money(x["lot"], abs(v)) * (1 if v >= 0 else -1)
         images: dict[str, bytes] = {}
-        for lang in ("ru", "en", "uz"):
+        for lang in LANGS:
             try:
                 images[lang] = await asyncio.to_thread(dr.render_daily, day, lang, config.display_tz, date)
             except Exception:  # noqa: BLE001
@@ -3798,7 +3799,7 @@ class App:
             news = await self.news.bias(await self.engine.market_text(now))
         except Exception:  # noqa: BLE001
             log.exception("morning news")
-        texts = {lang: await self.engine.morning_review(lang, now, news) for lang in ("ru", "en", "uz")}
+        texts = {lang: await self.engine.morning_review(lang, now, news) for lang in LANGS}
         langs = await self.db.user_langs()
         await self.chan_text(lambda lang: texts.get(lang, texts["ru"]))
         n = await self.broadcast(await self.db.active_user_ids(),

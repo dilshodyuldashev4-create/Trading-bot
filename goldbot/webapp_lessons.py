@@ -12,6 +12,7 @@ calc — калькулятор лота, go — кнопка перехода (
 from __future__ import annotations
 
 from .config import config
+from .i18n import base
 
 
 def lessons_vars() -> dict:
@@ -443,4 +444,4 @@ LESSONS = {"ru": RU, "en": EN, "uz": UZ}
 
 
 def lessons(lang: str) -> list[dict]:
-    return LESSONS.get(lang) or LESSONS["ru"]
+    return LESSONS.get(lang) or LESSONS[base(lang)]
