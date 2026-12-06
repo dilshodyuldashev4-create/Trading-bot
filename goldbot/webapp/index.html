@@ -307,6 +307,8 @@ a{color:var(--gold2)}
 .confetti{position:fixed;inset:0;pointer-events:none;z-index:35;overflow:hidden}
 .confetti i{position:absolute;top:-12px;width:8px;height:12px;border-radius:2px;animation:fall 1.6s cubic-bezier(.3,.6,.4,1) forwards}
 @keyframes fall{to{transform:translateY(105vh) rotate(720deg);opacity:.2}}
+.tvbox{height:280px;margin:0 -6px;border-radius:14px;overflow:hidden}
+#alertChips:empty{display:none}
 </style>
 </head>
 <body>
@@ -493,6 +495,7 @@ function renderHome() {
   <div class="card gold hero"><div class="between"><div><p class="hello">${esc(tr("hello", { name }))} 👋</p>${subChip()}</div></div>
     <div class="live mt2"><span class="dot"></span>${esc(tr("live"))}</div>
     <div class="price num" id="price">${m.price != null ? m.price.toFixed(2) : `<span class="sub">${esc(tr("price_wait"))}</span>`}</div></div>`;
+  h += chartCard();
   h += `<div class="card"><h3>📡 ${esc(tr("open_trades"))}<span class="sp"></span><span class="chip warn num" id="openCnt"${m.open.length ? "" : " hidden"}>${m.open.length}</span></h3><div id="openList">
     ${m.open.length ? m.open.map(s => sigCard(s, m.price)).join("") : `<div class="sub">${esc(tr("no_open"))}</div>`}</div></div>`;
   h += `<div class="card"><h3>📈 ${esc(tr("tab_stats"))}<span class="sp"></span><span style="text-transform:none;letter-spacing:0">${esc(tr("stats_30"))}</span></h3>
@@ -504,7 +507,93 @@ function renderHome() {
   h += learnMini();
   if (S.prop) h += propMini();
   h += `<p class="note">${esc(tr("app_note"))}</p></div>`;
-  const el = $("#p-home"); el.innerHTML = h; wireChart("homeChart", c30.pts); animate(el);
+  const el = $("#p-home"); el.innerHTML = h; wireChart("homeChart", c30.pts); animate(el); wireTv(); initChart();
+}
+
+/* ── живой график: TradingView Lightweight Charts (Apache-2.0, static/vendor) ── */
+let tvLevels = [], tv = null, tvSeries = null, tvTf = "15min", tvBars = [], tvLines = [], tvMarks = null, tvLoading = null, tvSeq = 0;
+const TF_SEC = { "15min": 900, "1h": 3600 };
+const tzShift = () => -new Date().getTimezoneOffset() * 60;   // график показывает время телефона
+function loadLWC() {
+  if (window.LightweightCharts) return Promise.resolve();
+  if (!tvLoading) tvLoading = new Promise((ok, no) => { const sc = document.createElement("script"); sc.src = "static/vendor/lightweight-charts.js"; sc.onload = ok; sc.onerror = () => { tvLoading = null; no(); }; document.head.appendChild(sc); });
+  return tvLoading;
+}
+function chartCard() {
+  return `<div class="card"><h3>📊 ${esc(tr("chart_title"))}</h3>
+    <div class="chips" id="tvTf" style="margin-bottom:10px">${[["15min", "M15"], ["1h", "H1"]].map(([k, l]) => `<button data-tf="${k}" class="${tvTf === k ? "on" : ""}">${l}</button>`).join("")}</div>
+    <div id="tv" class="tvbox"><div class="sub" style="padding:20px">${esc(tr("chart_empty"))}</div></div>
+    <div class="chips mt" id="alertChips">${alertChips()}</div>
+    <button class="btn ghost mt" onclick="newAlert()">${esc(tr("alert_btn"))}</button></div>`;
+}
+function alertChips() { return (S.market.alerts || []).map(a => `<button onclick="delAlert(${a.id},${a.price})">${a.above ? "⬆️" : "⬇️"} ${a.price.toFixed(2)} ✕</button>`).join(""); }
+function wireTv() { document.querySelectorAll("#tvTf [data-tf]").forEach(b => b.onclick = () => { if (tvTf === b.dataset.tf) return; tvTf = b.dataset.tf; haptic("sel"); document.querySelectorAll("#tvTf button").forEach(x => x.classList.toggle("on", x === b)); initChart(); }); }
+async function initChart() {
+  const seq = ++tvSeq;
+  try { await loadLWC(); } catch (e) { return; }
+  let j; try { j = await api("candles", { tf: tvTf }); } catch (e) { return; }
+  const box = $("#tv"); if (!box || seq !== tvSeq) return;
+  const sh = tzShift();
+  tvBars = (j.bars || []).map(b => ({ time: b[0] + sh, open: b[1], high: b[2], low: b[3], close: b[4] }));
+  if (!tvBars.length) return;
+  const L = window.LightweightCharts;
+  if (tv) { try { tv.remove(); } catch (e) {} }
+  box.innerHTML = ""; tvLines = []; tvMarks = null;
+  tv = L.createChart(box, {
+    autoSize: true,
+    layout: { background: { type: "solid", color: "transparent" }, textColor: "#8f97a8", fontFamily: "JetBrains Mono, monospace", fontSize: 11, attributionLogo: true },
+    grid: { vertLines: { color: "rgba(255,255,255,.04)" }, horzLines: { color: "rgba(255,255,255,.04)" } },
+    rightPriceScale: { borderColor: "rgba(255,255,255,.08)" },
+    timeScale: { borderColor: "rgba(255,255,255,.08)", timeVisible: true, secondsVisible: false, rightOffset: 4 },
+    handleScroll: { vertTouchDrag: false },
+  });
+  tvSeries = tv.addSeries(L.CandlestickSeries, { upColor: "#3ee09a", downColor: "#ff5d73", borderVisible: false, wickUpColor: "#3ee09a", wickDownColor: "#ff5d73",
+    priceFormat: { type: "price", precision: 2, minMove: 0.01 },
+    // стоп, тейк и оповещения всегда в кадре
+    autoscaleInfoProvider: orig => { const r = orig(); if (!r || !r.priceRange || !tvLevels.length) return r;
+      return { ...r, priceRange: { minValue: Math.min(r.priceRange.minValue, ...tvLevels), maxValue: Math.max(r.priceRange.maxValue, ...tvLevels) } }; } });
+  tvSeries.setData(tvBars);
+  tv.timeScale().setVisibleLogicalRange({ from: Math.max(0, tvBars.length - 70), to: tvBars.length + 4 });
+  liveBar(S.market.price); drawLines();
+}
+function liveBar(price) {
+  if (!tvSeries || price == null || !tvBars.length) return;
+  const p = TF_SEC[tvTf], t = Math.floor(Date.now() / 1000 / p) * p + tzShift(), last = tvBars[tvBars.length - 1];
+  if (t > last.time) tvBars.push({ time: t, open: last.close, high: Math.max(last.close, price), low: Math.min(last.close, price), close: price });
+  else if (t === last.time) { last.high = Math.max(last.high, price); last.low = Math.min(last.low, price); last.close = price; }
+  else return;
+  try { tvSeries.update(tvBars[tvBars.length - 1]); } catch (e) {}
+}
+function drawLines() {
+  if (!tvSeries) return;
+  tvLines.forEach(l => { try { tvSeries.removePriceLine(l); } catch (e) {} }); tvLines = [];
+  tvLevels = [];
+  const add = (price, color, title, style = 2) => tvLevels.push(price) && tvLines.push(tvSeries.createPriceLine({ price, color, title, lineWidth: 1, lineStyle: style, axisLabelVisible: true }));
+  const marks = [], p = TF_SEC[tvTf], sh = tzShift(), first = tvBars.length ? tvBars[0].time : 0;
+  for (const s of S.market.open) {
+    add(s.entry, "#f7d46b", `#${s.id}`, 0); add(s.sl, "#ff5d73", "SL"); add(s.tp, "#3ee09a", "TP");
+    const t = Math.floor(new Date(s.ts).getTime() / 1000 / p) * p + sh;
+    if (t >= first) marks.push({ time: t, position: s.dir === 1 ? "belowBar" : "aboveBar", color: s.dir === 1 ? "#3ee09a" : "#ff5d73", shape: s.dir === 1 ? "arrowUp" : "arrowDown", text: `#${s.id}` });
+  }
+  for (const a of S.market.alerts || []) add(a.price, "#62a8ff", "🔔", 1);
+  marks.sort((a, b) => a.time - b.time);
+  try { const L = window.LightweightCharts; if (tvMarks) tvMarks.setMarkers(marks); else if (L.createSeriesMarkers) tvMarks = L.createSeriesMarkers(tvSeries, marks); } catch (e) {}
+}
+async function alertReq(body) {
+  const r = await fetch("api/alert", { method: "POST", headers: { "Content-Type": "application/json", "X-Init-Data": tg?.initData || "" }, body: JSON.stringify(body) });
+  return r.json().catch(() => ({}));
+}
+function refreshAlerts(m) {
+  S.market = { ...S.market, ...m }; const el = $("#alertChips"); if (el) el.innerHTML = alertChips(); drawLines();
+}
+function newAlert() {
+  haptic("light");
+  askNumber(tr("alert_title"), tr("alert_hint"), S.market.price != null ? Math.round(S.market.price / 10) * 10 : "", v => {
+    alertReq({ price: String(v) }).then(j => { if (j.error) return toast(j.text || T.error || "Error", "error"); refreshAlerts(j); toast(j.text, "success"); }).catch(() => toast(T.error || "Error", "error"));
+  });
+}
+function delAlert(id, price) {
+  confirmBox(tr("alert_del", { price: price.toFixed(2) }), ok => { if (!ok) return; alertReq({ del: id }).then(j => { if (!j.error) { refreshAlerts(j); haptic("success"); } }); });
 }
 function propMini() {
   const p = S.prop, f = p.progress;
@@ -978,6 +1067,8 @@ async function tick() {
     const po = $("#propOpen"), pc = $("#propCnt");
     if (po) po.innerHTML = propOpenList(m);
     if (pc) { const n = m.open.filter(s => s.prop_lot != null).length; pc.textContent = n; pc.hidden = !n; }
+    liveBar(m.price); drawLines();
+    const ac = $("#alertChips"); if (ac) ac.innerHTML = alertChips();
     const oc = $("#openCnt");
     if (oc) { oc.textContent = m.open.length; oc.hidden = !m.open.length; }
   } catch (e) {}

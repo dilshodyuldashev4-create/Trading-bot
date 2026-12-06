@@ -30,6 +30,7 @@ import json
 from urllib.parse import urlencode
 
 from . import changelog, chart_vision, econ_calendar, news_alerts
+from . import price_alerts as pa
 from . import usdt
 from . import video_course as vc
 from . import daily_report as dr
@@ -98,6 +99,10 @@ class AdminStates(StatesGroup):
 
 class CapitalStates(StatesGroup):
     waiting = State()
+
+
+class AlertStates(StatesGroup):
+    waiting = State()   # ждём цену для оповещения
 
 
 class PropSigStates(StatesGroup):
@@ -1409,6 +1414,68 @@ class App:
             hello += await self.sub_status(uid, lang)
         await self.bot.send_message(chat_id, hello, reply_markup=menu(lang))
 
+    # ── оповещения о цене ────────────────────────────────────────────────────
+    @staticmethod
+    def alert_line(lang: str, a: dict) -> str:
+        return t(lang, "alert_item_up" if a["above"] else "alert_item_down", price=f"{a['price']:.2f}")
+
+    async def ask_alert(self, chat_id: int, uid: int, lang: str, state: FSMContext) -> None:
+        """Текущая цена, список оповещений с кнопками удаления и просьба написать цену."""
+        price = await self.engine.fresh_price()
+        if not price:
+            await self.bot.send_message(chat_id, t(lang, "alert_no_price"))
+            return
+        mine = await self.db.price_alerts(uid)
+        listing = t(lang, "alert_list", items="\n".join(self.alert_line(lang, a) for a in mine)) if mine else ""
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=f"🗑 {a['price']:.2f}", callback_data=f"alr:del:{a['id']}")] for a in mine]) if mine else None
+        await state.set_state(AlertStates.waiting)
+        await self.bot.send_message(chat_id, t(lang, "alert_ask", price=f"{price:.2f}",
+                                               example=f"{round(price / 10) * 10 + 20:.0f}", list=listing), reply_markup=kb)
+
+    async def set_alert(self, uid: int, lang: str, text: str | None) -> tuple[bool, str]:
+        """Создаёт оповещение из текста подписчика. Возвращает (создано, ответ)."""
+        price = await self.engine.fresh_price()
+        if not price:
+            return False, t(lang, "alert_no_price")
+        target = pa.parse_target(text, price)
+        if target is None:
+            return False, t(lang, "alert_bad", example=f"{round(price / 10) * 10 + 20:.0f}")
+        mine = await self.db.price_alerts(uid)
+        if len(mine) >= pa.MAX_ALERTS:
+            return False, t(lang, "alert_max", n=len(mine))
+        above = pa.is_above(target, price)
+        await self.db.add_price_alert(uid, target, above)
+        return True, t(lang, "alert_set_up" if above else "alert_set_down", price=f"{target:.2f}", now=f"{price:.2f}")
+
+    async def price_alert_tick(self) -> int:
+        """Проверяет оповещения по текущей цене, сообщает подписчикам и удаляет сработавшие."""
+        alerts = await self.db.price_alerts()
+        if not alerts:
+            return 0
+        price = await self.engine.fresh_price(max_age=10)
+        sent = 0
+        for a in pa.due(alerts, price):
+            if not await self.db.del_price_alert(a["id"]):
+                continue
+            lang = await self.lang_of(a["user_id"])
+            try:
+                await self.bot.send_message(a["user_id"], t(lang, "alert_hit", price=f"{a['price']:.2f}", now=f"{price:.2f}"))
+                sent += 1
+            except TelegramForbiddenError:
+                pass
+            except Exception:  # noqa: BLE001
+                log.exception("price alert %s", a["id"])
+        return sent
+
+    async def price_alert_loop(self, every: float = 15) -> None:
+        while True:
+            await asyncio.sleep(every)
+            try:
+                await self.price_alert_tick()
+            except Exception:  # noqa: BLE001
+                log.exception("price alerts")
+
     async def ask_capital(self, chat_id: int, lang: str, state: FSMContext, onboard: bool = False,
                           new_user: bool = False) -> None:
         await state.set_state(CapitalStates.waiting)
@@ -2271,6 +2338,46 @@ class App:
         async def capital_typed(m: Message, state: FSMContext):
             await self.capital_done(m.chat.id, m.from_user, state, parse_capital(m.text))
 
+        @r.message(Command("alert"))
+        async def alert_cmd(m: Message, state: FSMContext, command: CommandObject | None = None):
+            lang = await self.lang_of(m.from_user.id)
+            if command and command.args:   # /alert 4300 — сразу создать
+                ok, text = await self.set_alert(m.from_user.id, lang, command.args)
+                await m.answer(text)
+                return
+            await self.ask_alert(m.chat.id, m.from_user.id, lang, state)
+
+        @r.callback_query(F.data.startswith("alr:"))
+        async def alert_cb(c: CallbackQuery, state: FSMContext):
+            lang = await self.lang_of(c.from_user.id)
+            parts = c.data.split(":")
+            if parts[1] == "new":
+                await c.answer()
+                await self.ask_alert(c.message.chat.id, c.from_user.id, lang, state)
+                return
+            if parts[1] == "del" and len(parts) == 3 and parts[2].isdigit():
+                mine = {a["id"]: a for a in await self.db.price_alerts(c.from_user.id)}
+                a = mine.get(int(parts[2]))
+                if a and await self.db.del_price_alert(a["id"], c.from_user.id):
+                    await c.answer(t(lang, "alert_deleted", price=f"{a['price']:.2f}"))
+                    left = [x for x in mine.values() if x["id"] != a["id"]]
+                    kb = InlineKeyboardMarkup(inline_keyboard=[
+                        [InlineKeyboardButton(text=f"🗑 {x['price']:.2f}", callback_data=f"alr:del:{x['id']}")] for x in left])
+                    try:
+                        await c.message.edit_reply_markup(reply_markup=kb if left else None)
+                    except Exception:  # noqa: BLE001
+                        pass
+                    return
+            await c.answer()
+
+        @r.message(AlertStates.waiting, F.text.func(lambda s: s not in MENU_TEXTS and not s.startswith("/")))
+        async def alert_typed(m: Message, state: FSMContext):
+            lang = await self.lang_of(m.from_user.id)
+            ok, text = await self.set_alert(m.from_user.id, lang, m.text)
+            if ok:
+                await state.clear()
+            await m.answer(text)
+
         @r.message(F.text.in_(variants("btn_signal")))
         @r.message(Command("signal"))
         async def signal(m: Message):
@@ -2296,7 +2403,8 @@ class App:
                 s = opened[-1]
                 active = t(lang, "open_signal", id=s["id"], side="BUY" if s["direction"] == 1 else "SELL",
                            entry=f"{s['entry']:.2f}", sl=f"{s['sl']:.2f}", tp=f"{s['tp']:.2f}")
-            await m.answer(f"{t(lang, 'analysis_head')}\n\n{text}{price}{active}")
+            await m.answer(f"{t(lang, 'analysis_head')}\n\n{text}{price}{active}", reply_markup=InlineKeyboardMarkup(
+                inline_keyboard=[[InlineKeyboardButton(text=t(lang, "btn_alert"), callback_data="alr:new")]]))
 
         @r.callback_query(F.data.startswith("sig:"))
         async def signal_decision(c: CallbackQuery):
@@ -3826,6 +3934,7 @@ class App:
             asyncio.create_task(self.reconcile_loop()),
             asyncio.create_task(self.release_offer_on_start()),
             asyncio.create_task(self.video_check_loop()),
+            asyncio.create_task(self.price_alert_loop()),
         ]
         if self.webapp:
             tasks.append(asyncio.create_task(self.webapp.loop()))
