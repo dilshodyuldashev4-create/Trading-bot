@@ -39,6 +39,7 @@ from . import video_course as vc
 from . import daily_report as dr
 from . import prop as pr
 from . import prop_signals as ps
+from .tg_safe import StaleCallbackMiddleware
 from .autotrade import split_volume, BROKERS, AutoTrader, BrokerMarket, MetaApi, MetaApiError, demo_servers, sl_tp_dist
 from .config import config
 from .db import DB, now
@@ -402,6 +403,7 @@ class App:
     def __init__(self) -> None:
         session = AiohttpSession(proxy=config.telegram_proxy) if config.telegram_proxy else None
         self.bot = Bot(config.bot_token, session=session, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+        self.bot.session.middleware(StaleCallbackMiddleware())  # опоздавший ответ на кнопку — не ошибка
         self.dp = Dispatcher()
         self.db = DB(config.db_path)
         self._release_lock = asyncio.Lock()  # одна рассылка об обновлении за раз
