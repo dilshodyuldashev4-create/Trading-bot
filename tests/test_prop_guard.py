@@ -22,6 +22,12 @@ class GuardMathTests(unittest.TestCase):
         self.assertEqual(pr.scaled_risk(1.0, 24_000, 25_000, 2, 0.5), 0.5)
         self.assertEqual(pr.scaled_risk(0.5, 20_000, 25_000, 0), 0.5)     # 0 — выключено
 
+    def test_dd_pct_for_plan(self):
+        self.assertEqual(pr.dd_pct_for("2step", 2.0), pr.DD_PCT_2STEP)   # 2-Step: защита только с −4 %
+        self.assertEqual(pr.dd_pct_for("1step", 2.0), 2.0)
+        self.assertEqual(pr.dd_pct_for("lite", 2.0), 2.0)
+        self.assertEqual(pr.dd_pct_for("2step", 0.0), 0.0)               # выключено — выключено и у 2-Step
+
     def test_day_start_is_athens_midnight(self):
         # 14.11.2026 01:30 UTC = 03:30 по Афинам (GMT+2): день начался в 22:00 UTC 13.11
         t = datetime(2026, 11, 14, 1, 30, tzinfo=timezone.utc)
@@ -207,11 +213,17 @@ class GuardTraderTests(unittest.TestCase):
                 # стоп $5: обычный риск 0.5 % = $125 → 0.25 лота
                 self.assertEqual((await tr.open_signal(s1, 1, 5.0, 7.5, uids={1}))[0].volume, 0.25)
                 api.pos = []
-                # баланс −2.4 % (вчерашние убытки, сегодня новый день): риск 0.125 % = $30 → 0.06 лота
+                # 2-Step, баланс −2.4 %: защита только с −4 % (PROP_DD_PCT_2STEP) — риск обычный, 0.25 лота
                 api.balance = api.equity = 24_400.0
                 await db.update_prop_state(1, prop_day="2000-01-01")
                 s2 = await db.add_signal("amd", 1, 2650, 2645, 2660)
-                self.assertEqual((await tr.open_signal(s2, 1, 5.0, 7.5, uids={1}))[0].volume, 0.06)
+                self.assertEqual((await tr.open_signal(s2, 1, 5.0, 7.5, uids={1}))[0].volume, 0.25)
+                api.pos = []
+                # баланс −4.4 % (вчерашние убытки, сегодня новый день): риск 0.125 % = $31 → 0.06 лота
+                api.balance = api.equity = 23_900.0
+                await db.update_prop_state(1, prop_day="2000-01-02")
+                s3 = await db.add_signal("amd", 1, 2650, 2645, 2660)
+                self.assertEqual((await tr.open_signal(s3, 1, 5.0, 7.5, uids={1}))[0].volume, 0.06)
                 await db.close()
         run(go())
 
@@ -249,7 +261,7 @@ class GuardTraderTests(unittest.TestCase):
         rules, stop = sent
         self.assertIn("после 1-го Stop Loss", rules)
         self.assertIn("с 0.5% до 0.125%", rules)
-        self.assertIn("$500", rules)                         # 2 % от $25 000
+        self.assertIn("ниже начального на 4% ($1 000)", rules)   # у 2-Step защита с −4 % от $25 000
         self.assertIn("Stop Loss", stop)
         acc = {"prop_plan": "2step", "prop_size": 25_000, "prop_day_balance": 25_000, "prop_peak": 25_000,
                "prop_stage": "phase1", "equity": 24_900, "prop_halt": "loss"}

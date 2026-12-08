@@ -31,8 +31,11 @@ class PureTests(unittest.TestCase):
         # цель этапа (+8 %) уже есть — минимальный лот
         p = ps.plan_trade(sub(balance=10_800.0), [], 20.0, **CFG)
         self.assertEqual((p["lot"], p["reason"]), (0.01, "goal"))
-        # баланс −2 %: риск ×0.25 → $12.5 → при стопе $5 лот 0.02
-        self.assertEqual(ps.plan_trade(sub(balance=9_800.0), [], 5.0, **CFG)["lot"], 0.02)
+        # 2-Step: баланс −2 % — риск ещё обычный ($50 → при стопе $5 лот 0.1), с −4 % — ×0.25 → $12.5 → 0.02
+        self.assertEqual(ps.plan_trade(sub(balance=9_800.0), [], 5.0, **CFG)["lot"], 0.1)
+        self.assertEqual(ps.plan_trade(sub(balance=9_600.0, day_balance=9_600.0), [], 5.0, **CFG)["lot"], 0.02)
+        # 1-Step (общий лимит 6 %): риск ×0.25 уже с −2 %
+        self.assertEqual(ps.plan_trade(sub(plan="1step", balance=9_800.0), [], 5.0, **CFG)["lot"], 0.02)
         # открытые сделки уже держат 2.5 % — новой нет
         trades = [{"lot": 0.125, "sl": 1980.0, "entry": 2000.0, "direction": 1}]
         self.assertEqual(ps.plan_trade(sub(), trades, 20.0, **CFG)["lot"], 0.0)
@@ -244,6 +247,26 @@ class FlowTests(unittest.TestCase):
                 self.assertTrue(any("ПРОП-СИГНАЛ" in x[1] for x in app.bot.sent if x[0] == 1))
                 await app.close_prop_trade((await db.get_prop_trade(c, 1)), "sl", 2920)   # день −1R — стоп дня
                 self.assertTrue(await app.ps_day_stopped())
+                await db.close()
+        asyncio.run(go())
+
+    def test_prop_day_r_weights_by_strategy(self):
+        """Итог дня для стопа дня — в R с весом стратегии, как баланс в симуляции: тейк donchian (×0.6) и стоп asia
+        (×1.5) — день в минусе, хотя без весов было бы 0."""
+        async def go():
+            with tempfile.TemporaryDirectory() as d:
+                db = DB(os.path.join(d, "t.db"))
+                await db.connect()
+                since = datetime(2000, 1, 1, tzinfo=timezone.utc)
+                a = await db.add_signal("donchian", 1, 2900, 2890, 2930)
+                b = await db.add_signal("asia", -1, 2900, 2910, 2870)
+                await db.add_prop_trade(a, 1, 1, 2900.0, 2880.0, 2920.0, 0.15)
+                await db.add_prop_trade(b, 1, -1, 2900.0, 2920.0, 2880.0, 0.37)
+                await db.close_prop_trade(a, 1, "tp", 300.0)
+                await db.close_prop_trade(b, 1, "sl", -740.0)
+                self.assertAlmostEqual(await db.prop_day_r(since), 0.0)
+                w = {"asia": 1.5, "donchian": 0.6}
+                self.assertAlmostEqual(await db.prop_day_r(since, w), -0.9)
                 await db.close()
         asyncio.run(go())
 

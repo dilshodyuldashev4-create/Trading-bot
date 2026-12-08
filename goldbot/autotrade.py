@@ -955,7 +955,8 @@ class AutoTrader:
             await self.db.update_prop_state(acc["id"], prop_halt="loss")
             raise MetaApiError("prop day stop after a stop loss", "PROP_DAY_LOSS")
         risk = (self.prop_strong_risk_pct if strong else self.prop_risk_pct) * self.prop_strategy_risk.get(key, 1.0)
-        risk = pr.scaled_risk(risk, balance, float(acc["prop_size"]), self.prop_dd_pct, self.prop_dd_mult)
+        risk = pr.scaled_risk(risk, balance, float(acc["prop_size"]), pr.dd_pct_for(acc.get("prop_plan"), self.prop_dd_pct),
+                              self.prop_dd_mult)
         budget, reason = pr.risk_budget(acc, equity, positions, risk, self.prop_guard_pct, contract,
                                         min(self.prop_risk_cap, pr.DAILY_CAP_PCT), self.prop_max_trade)
         vol = pr.volume_for(budget, sl_dist, spec, self.prop_max_lot)

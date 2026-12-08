@@ -74,6 +74,17 @@ def day_key(t: datetime, tz: str = "Europe/Athens") -> str:
 DAY_LOSSES = 1
 DD_PCT = 2.0
 DD_MULT = 0.25
+# 2-Step (общий лимит 10 %): риск ×DD_MULT только с −DD_PCT_2STEP %, а не с −2 %. С −2 % счёт, попавший в минус
+# в первые дни, почти не выбирается: со старта −2.5 % этап 1 за 53 дня вместо 35, провалов 0 % в обоих случаях
+# (scripts/prop_hole_research.py, reports/prop_hole_research.md). 1-Step и Lite (лимит 6–8 %) — как было
+DD_PCT_2STEP = float(os.getenv("PROP_DD_PCT_2STEP", "4"))
+
+
+def dd_pct_for(plan: str | None, dd_pct: float) -> float:
+    """Порог просадки для защиты «риск ×DD_MULT»: у 2-Step — не ближе DD_PCT_2STEP % (0 — как у всех)."""
+    if plan == "2step" and dd_pct > 0 and DD_PCT_2STEP > 0:
+        return max(dd_pct, DD_PCT_2STEP)
+    return dd_pct
 
 
 def day_start(t: datetime, tz: str = "Europe/Athens") -> datetime:
