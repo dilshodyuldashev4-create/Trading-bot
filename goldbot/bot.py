@@ -29,7 +29,7 @@ from aiogram.types import (BufferedInputFile, CallbackQuery, ChatMemberUpdated, 
 import json
 from urllib.parse import urlencode
 
-from . import changelog, chart_vision, econ_calendar, news_alerts
+from . import ai_status, changelog, chart_vision, econ_calendar, news_alerts
 from . import price_alerts as pa
 from . import site
 from . import usdt
@@ -57,12 +57,17 @@ from .health import TG_FILE_LIMIT, AlertHandler, Watch, backup_db, export_db, ma
 log = logging.getLogger(__name__)
 
 
+def chart_on() -> bool:
+    """Показывать «Разбор графика»: включён в настройках и ИИ не выключен из-за пустого баланса Anthropic."""
+    return bool(config.chart_ai_daily) and ai_status.enabled()
+
+
 def menu(lang: str) -> ReplyKeyboardMarkup:
     b = lambda key: KeyboardButton(text=t(lang, key))  # noqa: E731
     return ReplyKeyboardMarkup(resize_keyboard=True, keyboard=[
         [*([b("btn_app_menu")] if config.webapp_on else []), b("btn_lessons"), b("btn_invite")],   # Mini App, видеокурс, друзья
         [b("btn_signal"), b("btn_stats")],                                         # главное: сигнал и результаты
-        [b("btn_fund"), b("btn_cal"), *([b("btn_chart")] if config.chart_ai_daily else [])],   # + разбор скриншота
+        [b("btn_fund"), b("btn_cal"), *([b("btn_chart")] if chart_on() else [])],   # + разбор скриншота
         [b("btn_propsig"), b("btn_profile")],
         *([[b("btn_auto"), b("btn_fundednext")]] if config.metaapi_token else []),
     ])
@@ -1194,13 +1199,21 @@ class App:
             lines.append(f"News background for gold: {b.get('bias')} ({b.get('strength')})")
         return "\n".join(lines)
 
+    async def chart_off(self, m: Message, lang: str) -> None:
+        """Разбор недоступен: вежливый ответ и меню без кнопки разбора (старая клавиатура заменится)."""
+        text = t(lang, "chart_off")
+        if self.is_admin(m.from_user.id) and not ai_status.enabled():
+            text += ("\n\n🛠 Видно только админу: ИИ выключен — на счёте Anthropic закончились деньги. "
+                     "Пополните баланс на console.anthropic.com, бот сам проверит и включит разбор.")
+        await m.answer(text, reply_markup=menu(lang))
+
     async def chart_review(self, m: Message) -> None:
         uid = m.from_user.id
         if not await self.db.get_user(uid):
             await self.db.add_user(uid, m.from_user.username, m.from_user.first_name)
         lang = await self.lang_of(uid)
         if not config.chart_ai_daily or not chart_vision.available():
-            await m.answer(t(lang, "chart_off"))
+            await self.chart_off(m, lang)
             return
         if uid in self._chart_busy:
             await m.answer(t(lang, "chart_busy"))
@@ -3301,7 +3314,7 @@ class App:
         async def chart_hint(m: Message):
             lang = await self.lang_of(m.from_user.id)
             if not config.chart_ai_daily or not chart_vision.available():
-                await m.answer(t(lang, "chart_off"))
+                await self.chart_off(m, lang)
                 return
             extra = t(lang, "chart_hint_admin") if self.is_admin(m.from_user.id) else ""
             await m.answer(t(lang, "chart_hint", limit=config.chart_ai_daily) + extra)
@@ -3714,6 +3727,43 @@ class App:
                 await c.message.edit_reply_markup(reply_markup=None)
             except Exception:  # noqa: BLE001
                 pass
+
+    async def ai_status_loop(self, every: float = 60) -> None:
+        """ИИ выключился из-за пустого баланса Anthropic — один раз пишем админу; раз в час пробный запрос,
+        после пополнения ИИ включается сам и админу приходит сообщение. Состояние переживает перезапуск (kv)."""
+        while True:
+            try:
+                await self.ai_status_step()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                log.exception("ai status loop")
+            await asyncio.sleep(every)
+
+    async def ai_status_step(self, probe_every: float = 3600) -> None:
+        """Один проход ai_status_loop: пробный запрос, если пора, и сообщение админу о смене состояния."""
+        last_probe = getattr(self, "_ai_probe_at", None)
+        announced = await self.db.get_kv("ai_off") == "1"
+        if last_probe is None:   # первый проход после запуска
+            last_probe = 0.0
+            if announced:
+                ai_status.mark_off("до перезапуска бота")   # баланс был пуст — сначала проверим пробным запросом
+        if not ai_status.enabled() and time.time() - last_probe >= probe_every:
+            last_probe = time.time()
+            await ai_status.probe(config.anthropic_model)
+        self._ai_probe_at = last_probe
+        if not ai_status.enabled() and not announced:
+            await self.db.set_kv("ai_off", "1")
+            await self.tell_admins(
+                "⚠️ <b>ИИ выключен: на счёте Anthropic закончились деньги.</b>\n\n"
+                "Пока баланс пустой, кнопка «Разбор графика» спрятана у подписчиков, ИИ-новости и ИИ-мозг "
+                "пропускаются, сигналы и автоторговля работают как обычно.\n\n"
+                "Пополните баланс на console.anthropic.com (Plans &amp; Billing). Бот проверяет раз в час "
+                "и включит всё сам.")
+        elif ai_status.enabled() and announced:
+            await self.db.set_kv("ai_off", "0")
+            await self.tell_admins("✅ <b>ИИ снова работает</b> — баланс Anthropic пополнен. "
+                                   "«Разбор графика», ИИ-новости и ИИ-мозг включены.")
 
     async def tell_admins(self, text: str, **kw) -> None:
         """Сообщение всем админам (не зависит от ADMIN_ALERTS)."""
@@ -4185,6 +4235,7 @@ class App:
             asyncio.create_task(self.price_alert_loop()),
             asyncio.create_task(self.contest_loop()),
             asyncio.create_task(self.site_loop()),
+            asyncio.create_task(self.ai_status_loop()),
         ]
         if self.webapp:
             tasks.append(asyncio.create_task(self.webapp.loop()))
