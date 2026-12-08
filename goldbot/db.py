@@ -145,6 +145,12 @@ CREATE TABLE IF NOT EXISTS price_alerts (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS price_alerts_user ON price_alerts(user_id);
+CREATE TABLE IF NOT EXISTS funnel (
+    user_id INTEGER NOT NULL,
+    step TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, step)
+);
 CREATE TABLE IF NOT EXISTS ai_reviews (
     signal_id INTEGER PRIMARY KEY,
     created_at TEXT NOT NULL,
@@ -234,6 +240,8 @@ class DB:
             await self.conn.execute("ALTER TABLE users ADD COLUMN referred_by INTEGER")
         if "bonus_days" not in cols:  # бесплатные дни автоторговли за друзей, пока нет подключённого счёта
             await self.conn.execute("ALTER TABLE users ADD COLUMN bonus_days INTEGER NOT NULL DEFAULT 0")
+        if "source" not in cols:  # метка рекламы из ссылки /start <метка> (воронка /ads)
+            await self.conn.execute("ALTER TABLE users ADD COLUMN source TEXT")
         if "autotrade_credits" not in cols:  # оплаченные, но ещё не подключённые счета
             await self.conn.execute("ALTER TABLE users ADD COLUMN autotrade_credits INTEGER NOT NULL DEFAULT 0")
         cur = await self.conn.execute("PRAGMA table_info(trade_accounts)")
@@ -254,6 +262,13 @@ class DB:
         for c, typ in RESULT_COLUMNS:  # итог сделки у брокера (MetaApi): цены входа/выхода, прибыль
             if c not in acols:
                 await self.conn.execute(f"ALTER TABLE auto_trades ADD COLUMN {c} {typ}")
+        # воронка: шаги, которые были до неё, берём из счетов и заявок USDT (повторный запуск ничего не меняет)
+        await self.conn.execute("INSERT OR IGNORE INTO funnel (user_id, step, created_at) "
+                                "SELECT user_id, 'connected', MIN(created_at) FROM trade_accounts GROUP BY user_id")
+        await self.conn.execute(
+            "INSERT OR IGNORE INTO funnel (user_id, step, created_at) SELECT user_id, 'pay_open', "
+            "strftime('%Y-%m-%dT%H:%M:%S+00:00', MIN(created_ms) / 1000, 'unixepoch') "
+            "FROM usdt_orders WHERE account_id IS NULL GROUP BY user_id")
         await self.conn.commit()
 
     async def _migrate_many_accounts(self) -> None:
@@ -557,6 +572,8 @@ class DB:
             "currency, demo, enabled, created_at, paid_until, read_only) VALUES (?,?,?,?,?,?,?,?,?,?,1,?,?,?)",
             (uid, meta_id, region, platform, server, login, symbol, broker, currency, int(demo), _iso(now()),
              _iso(paid_until) if paid_until else None, int(read_only)))
+        await self.conn.execute("INSERT OR IGNORE INTO funnel (user_id, step, created_at) VALUES (?,?,?)",
+                                (uid, "connected", _iso(now())))
         await self.conn.commit()
         return int(cur.lastrowid)
 
@@ -715,6 +732,61 @@ class DB:
     async def referred_total(self) -> int:
         cur = await self.conn.execute("SELECT COUNT(*) FROM users WHERE referred_by IS NOT NULL AND lang IS NOT NULL")
         return (await cur.fetchone())[0]
+
+    # ── воронка и метки рекламы (/ads) ──────────────────────────────────────
+    async def set_source(self, uid: int, source: str) -> bool:
+        """Метка рекламы, по которой пришёл подписчик (только первая)."""
+        cur = await self.conn.execute("UPDATE users SET source=? WHERE id=? AND source IS NULL", (source, uid))
+        await self.conn.commit()
+        return cur.rowcount > 0
+
+    async def funnel_mark(self, uid: int, step: str) -> bool:
+        """Отмечает шаг воронки (первый раз). True — если отмечен сейчас."""
+        cur = await self.conn.execute("INSERT OR IGNORE INTO funnel (user_id, step, created_at) VALUES (?,?,?)",
+                                      (uid, step, _iso(now())))
+        await self.conn.commit()
+        return cur.rowcount > 0
+
+    async def funnel_steps(self, uid: int) -> dict[str, str]:
+        cur = await self.conn.execute("SELECT step, created_at FROM funnel WHERE user_id=?", (uid,))
+        return {r[0]: r[1] for r in await cur.fetchall()}
+
+    async def funnel_report(self, since: datetime | None = None, exclude: frozenset[int] = frozenset()) -> list[dict]:
+        """Воронка по меткам: пришли (/start) → выбрали язык → подключили счёт → открыли оплату → оплатили,
+        и выручка (⭐ и центы USDT). Метка '' — без метки, 'ref' — по приглашению друга. since — пришли не раньше."""
+        ex = ",".join(str(int(x)) for x in exclude) or "0"
+        cur = await self.conn.execute(
+            "SELECT CASE WHEN u.source IS NOT NULL THEN u.source WHEN u.referred_by IS NOT NULL THEN 'ref' "
+            "ELSE '' END AS src, COUNT(*) AS started, SUM(u.lang IS NOT NULL) AS lang, "
+            "SUM(EXISTS(SELECT 1 FROM funnel f WHERE f.user_id=u.id AND f.step='connected')) AS connected, "
+            "SUM(EXISTS(SELECT 1 FROM funnel f WHERE f.user_id=u.id AND f.step='pay_open')) AS pay_open, "
+            "SUM(EXISTS(SELECT 1 FROM payments p WHERE p.user_id=u.id)) AS paid, "
+            "COALESCE(SUM((SELECT SUM(amount) FROM payments p WHERE p.user_id=u.id AND currency='USDT')),0) AS usdt, "
+            "COALESCE(SUM((SELECT SUM(amount) FROM payments p WHERE p.user_id=u.id AND currency!='USDT')),0) AS stars "
+            f"FROM users u WHERE u.id NOT IN ({ex}) AND u.joined_at>=? GROUP BY src ORDER BY started DESC",
+            (_iso(since) if since else "",))
+        return [dict(r) for r in await cur.fetchall()]
+
+    async def remind_connect_candidates(self, joined_since: datetime, joined_before: datetime, step: str) -> list[dict]:
+        """Пришли в [joined_since, joined_before), выбрали язык, не заблокировали бота, счёт не подключили,
+        к оплате не переходили и напоминания step ещё не было."""
+        cur = await self.conn.execute(
+            "SELECT id, lang FROM users WHERE blocked=0 AND lang IS NOT NULL AND joined_at>=? AND joined_at<? "
+            "AND id NOT IN (SELECT user_id FROM funnel WHERE step IN ('connected', 'pay_open', ?)) "
+            "AND id NOT IN (SELECT user_id FROM trade_accounts)",
+            (_iso(joined_since), _iso(joined_before), step))
+        return [dict(r) for r in await cur.fetchall()]
+
+    async def remind_pay_candidates(self, opened_since: datetime, opened_before: datetime, step: str) -> list[dict]:
+        """Открыли оплату в [opened_since, opened_before), но не оплатили и счёт не подключили; step ещё не было."""
+        cur = await self.conn.execute(
+            "SELECT u.id, u.lang FROM users u JOIN funnel f ON f.user_id=u.id AND f.step='pay_open' "
+            "WHERE u.blocked=0 AND f.created_at>=? AND f.created_at<? "
+            "AND u.id NOT IN (SELECT user_id FROM payments) "
+            "AND u.id NOT IN (SELECT user_id FROM funnel WHERE step IN ('connected', ?)) "
+            "AND u.id NOT IN (SELECT user_id FROM trade_accounts)",
+            (_iso(opened_since), _iso(opened_before), step))
+        return [dict(r) for r in await cur.fetchall()]
 
     async def add_bonus_days(self, uid: int, days: int) -> int:
         await self.conn.execute("UPDATE users SET bonus_days=bonus_days+? WHERE id=?", (days, uid))

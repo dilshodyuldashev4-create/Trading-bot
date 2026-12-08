@@ -10,11 +10,11 @@ from __future__ import annotations
 import html
 import json
 import logging
-import os
 import time
 
 import pandas as pd
 
+from . import ai_status
 from .data import PIP
 
 log = logging.getLogger(__name__)
@@ -94,7 +94,7 @@ class AIBrain:
 
     @staticmethod
     def available() -> bool:
-        return bool(os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN"))
+        return ai_status.usable()
 
     async def review(self, context: str) -> dict | None:
         """Мнение Claude по сигналу: {decision: take|skip, confidence, reason, trend, levels, news, risk}.
@@ -116,6 +116,7 @@ class AIBrain:
             )
         except anthropic.APIStatusError as e:
             log.warning("ai brain error %s: %s", e.status_code, e.message)
+            ai_status.note_error(e)
             if e.status_code in (400, 401, 402, 403) and any(
                     w in str(e.message).lower() for w in ("credit", "balance", "billing", "api key", "permission")):
                 self.paused_until = time.time() + 1800
@@ -123,6 +124,7 @@ class AIBrain:
         except anthropic.APIConnectionError:
             log.warning("ai brain connection error")
             return None
+        ai_status.note_ok()
         if resp.stop_reason in ("refusal", "max_tokens"):
             return None
         try:
