@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import html
 import logging
-import os
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Awaitable, Callable
 from zoneinfo import ZoneInfo
 
+from . import ai_status
 from .db import DB
 from .econ_calendar import impact_text
 from .i18n import t
@@ -50,7 +50,7 @@ def result_text(e: dict, actual: str, tz: str, lang: str = "ru") -> str:
 
 async def claude_fetch_actual(e: dict, model: str) -> str | None:
     """Ищет фактическое значение показателя через Claude с веб-поиском."""
-    if not (os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN")):
+    if not ai_status.usable():
         return None
     import anthropic
 
@@ -73,9 +73,11 @@ async def claude_fetch_actual(e: dict, model: str) -> str | None:
             messages.append({"role": "assistant", "content": resp.content})
     except anthropic.APIStatusError as err:
         log.warning("claude error %s: %s", err.status_code, err.message)
+        ai_status.note_error(err)
         return None
     except anthropic.APIConnectionError:
         return None
+    ai_status.note_ok()
     if resp.stop_reason == "refusal":
         return None
     text = "".join(b.text for b in resp.content if b.type == "text")
