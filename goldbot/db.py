@@ -1076,21 +1076,25 @@ class DB:
         await self.conn.commit()
         return cur.rowcount > 0
 
-    async def prop_day_r(self, since: datetime) -> float:
+    async def prop_day_r(self, since: datetime, weights: dict[str, float] | None = None) -> float:
         """Итог проп-потока с since в R (каждый проп-сигнал один раз): тейк +тейк/стоп, стоп −1, перед новостью — по
-        результату одной из сделок. Нужен для стопа дня «только если день в минусе» (PROP_DAY_NEG_ONLY)."""
+        результату одной из сделок. Нужен для стопа дня «только если день в минусе» (PROP_DAY_NEG_ONLY).
+        weights — вес риска стратегии (PROP_STRATEGY_RISK): R сделки × вес, как баланс в симуляции челленджа
+        (тейк donchian ×0.6 не перекрывает стоп asia ×1.5)."""
         cur = await self.conn.execute(
-            "SELECT signal_id, MAX(entry), MAX(sl), MAX(tp), MAX(status), MAX(pnl / NULLIF(lot, 0)) FROM prop_trades "
-            "WHERE status != 'open' AND closed_at >= ? GROUP BY signal_id", (_iso(since),))
+            "SELECT p.signal_id, MAX(p.entry), MAX(p.sl), MAX(p.tp), MAX(p.status), MAX(p.pnl / NULLIF(p.lot, 0)), "
+            "MAX(s.strategy) FROM prop_trades p LEFT JOIN signals s ON s.id = p.signal_id "
+            "WHERE p.status != 'open' AND p.closed_at >= ? GROUP BY p.signal_id", (_iso(since),))
         total = 0.0
-        for _, e, sl, tp, st, pnl_per_lot in await cur.fetchall():
+        for _, e, sl, tp, st, pnl_per_lot, key in await cur.fetchall():
             dist = abs(e - sl) or 1e-9
+            w = (weights or {}).get(key or "", 1.0)
             if st == "tp":
-                total += abs(tp - e) / dist
+                total += w * abs(tp - e) / dist
             elif st == "sl":
-                total -= 1.0
+                total -= w
             elif pnl_per_lot is not None:
-                total += pnl_per_lot / (100 * dist)
+                total += w * pnl_per_lot / (100 * dist)
         return total
 
     async def set_prop_declined(self, sid: int, uid: int, declined: bool) -> None:

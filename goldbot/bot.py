@@ -2111,9 +2111,10 @@ class App:
                  reset=f"{pr.reset_time(config.display_tz, now(), config.prop_day_tz)} ({config.display_tz})")
         if config.prop_day_losses > 0:
             text += "\n\n" + t(lang, "prop_rules_loss", n=config.prop_day_losses)
-        if config.prop_dd_pct > 0:
+        dd = pr.dd_pct_for(plan_key, config.prop_dd_pct)
+        if dd > 0:
             low = min(config.prop_risk_pct, config.prop_max_trade_pct) * config.prop_dd_mult
-            text += "\n" + t(lang, "prop_rules_dd", dd=f"{config.prop_dd_pct:g}", dd_usd=n(size * config.prop_dd_pct / 100),
+            text += "\n" + t(lang, "prop_rules_dd", dd=f"{dd:g}", dd_usd=n(size * dd / 100),
                               risk=f"{risk:g}", low=f"{low:g}")
         await self.bot.send_message(chat_id, text, reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [_btn(t(lang, "btn_agree"), "at:pagree")], [_btn(t(lang, "btn_cancel"), "at:cancel")]]))
@@ -2348,7 +2349,8 @@ class App:
             return
         if status == "sl" and not await self.ps_day_stopped():
             # стоп дня; с PROP_DAY_NEG_ONLY — только если день проп-потока после этого стопа в минусе
-            if not config.prop_day_neg_only or await self.db.prop_day_r(pr.day_start(now(), config.prop_day_tz)) < 0:
+            if not config.prop_day_neg_only or await self.db.prop_day_r(
+                    pr.day_start(now(), config.prop_day_tz), config.prop_strategy_risk) < 0:
                 await self.db.set_kv("ps_day_stop", pr.day_key(now(), config.prop_day_tz))
                 log.info("prop signals: day stopped after SL of #%s", sid)
         sub = await self.db.get_prop_sub(uid)
