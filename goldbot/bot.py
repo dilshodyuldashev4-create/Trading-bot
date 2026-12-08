@@ -1299,11 +1299,22 @@ class App:
             if disc:
                 offer += t(lang, "usdt_ref_discount", pct=f"{disc:g}", friends=config.ref_discount_friends,
                            full=usdt.fmt_usdt(usdt.to_units(self.usdt_price())))
-            await self.bot.send_message(
-                chat_id, offer,
-                reply_markup=InlineKeyboardMarkup(inline_keyboard=[[_btn(
-                    t(lang, "usdt_btn_onetap" if onetap else "btn_usdt"),
-                    f"usdt:acc:{acc['id']}" if acc else "usdt:new")]]))
+            cb_base = f"usdt:acc:{acc['id']}" if acc else "usdt:new"
+            plans = usdt.parse_plans(config.usdt_plans)
+            if len(plans) < 2:   # один тариф — как раньше, одна кнопка
+                rows = [[_btn(t(lang, "usdt_btn_onetap" if onetap else "btn_usdt"), cb_base)]]
+            else:   # несколько тарифов: 1 / 3 / 6 / 12 месяцев, чем дольше — тем дешевле месяц
+                month = await self.usdt_price_for(chat_id)
+                offer += t(lang, "usdt_plans_head")
+                rows = []
+                for months, pd in plans:
+                    price = usdt.plan_price(month, months, pd)
+                    per = f"{price / months:g}"
+                    offer += t(lang, "usdt_plan_line" if pd else "usdt_plan_line1", months=months, price=f"{price:g}",
+                               pct=f"{pd:g}", per=per)
+                    rows.append([_btn(t(lang, "usdt_plan_btn" if pd else "usdt_plan_btn1", months=months,
+                                        price=f"{price:g}", pct=f"{pd:g}"), f"{cb_base}:{months}")])
+            await self.bot.send_message(chat_id, offer, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
 
     @staticmethod
     def onetap_on() -> bool:
@@ -1339,6 +1350,19 @@ class App:
     async def usdt_price_for(self, uid: int) -> float:
         """Цена в USDT для подписчика — со скидкой за друзей."""
         return round(self.usdt_price() * (1 - await self.ref_discount(uid) / 100), 2)
+
+    @staticmethod
+    def plan_months(days: int) -> int:
+        """Сколько месяцев (по USDT_DAYS дней) в заявке."""
+        return max(1, round(days / max(1, config.usdt_days)))
+
+    async def plan_price_for(self, uid: int, months: int = 1) -> float:
+        """Цена в USDT за months месяцев: скидка за друзей и скидка тарифа (USDT_PLANS). Неизвестный тариф — 1 месяц."""
+        plans = dict(usdt.parse_plans(config.usdt_plans))
+        month = await self.usdt_price_for(uid)
+        if months not in plans:
+            return month
+        return usdt.plan_price(month, months, plans[months])
 
     async def grant_paid(self, chat_id: int, uid: int, aid: int | None, days: int, pay_text: str,
                          usdt_conn: bool = False, tx: str | None = None) -> None:
@@ -1427,7 +1451,7 @@ class App:
             return o
         try:
             inv = await xr.XRocketPay(config.xrocket_token, config.xrocket_api_url).create_invoice(
-                await self.usdt_price_for(uid), f"Auto trading · {o['days']} days · XAUUSD Gold",
+                await self.plan_price_for(uid, self.plan_months(o["days"])), f"Auto trading · {o['days']} days · XAUUSD Gold",
                 f"usdt:{o['id']}", (o["expires_ms"] - int(time.time() * 1000)) // 1000)
             if not inv.get("id") or not inv.get("link"):
                 raise xr.XRocketError(f"no id/link in {inv}")
@@ -1443,7 +1467,7 @@ class App:
             return o
         try:
             inv = await cb.CryptoPay(config.cryptobot_token, config.cryptobot_testnet).create_invoice(
-                await self.usdt_price_for(uid), f"Auto trading · {o['days']} days · XAUUSD Gold",
+                await self.plan_price_for(uid, self.plan_months(o["days"])), f"Auto trading · {o['days']} days · XAUUSD Gold",
                 f"usdt:{o['id']}", (o["expires_ms"] - int(time.time() * 1000)) // 1000)
             await self.db.usdt_set_cryptobot(o["id"], int(inv["invoice_id"]), inv["bot_invoice_url"])
         except Exception as e:  # noqa: BLE001
@@ -1451,26 +1475,31 @@ class App:
             return o
         return await self.db.usdt_get(o["id"])
 
-    async def usdt_new_order(self, chat_id: int, uid: int, lang: str, aid: int | None) -> None:
-        """Заявка на оплату USDT: уникальная сумма на USDT_ORDER_MIN минут (та же заявка, если уже открыта)."""
+    async def usdt_new_order(self, chat_id: int, uid: int, lang: str, aid: int | None, months: int = 1) -> None:
+        """Заявка на оплату USDT за months месяцев: уникальная сумма на USDT_ORDER_MIN минут (та же заявка,
+        если уже открыта на тот же счёт и срок)."""
+        if months not in dict(usdt.parse_plans(config.usdt_plans)):
+            months = 1
+        days = config.usdt_days * months
+        price = await self.plan_price_for(uid, months)
         pending = await self.db.usdt_pending()
         for o in pending:
-            if o["user_id"] == uid and o["account_id"] == aid:
+            if o["user_id"] == uid and o["account_id"] == aid and o["days"] == days:
                 o = await self.pay_invoices(o, uid)
-                await self.bot.send_message(chat_id, self.usdt_order_text(lang, o, await self.usdt_price_for(uid)), reply_markup=self.usdt_order_kb(
+                await self.bot.send_message(chat_id, self.usdt_order_text(lang, o, price), reply_markup=self.usdt_order_kb(
                     lang, o["id"], o.get("cb_url"), o.get("xr_url")))
                 return
         busy = await self.db.usdt_busy_amounts(int(time.time() * 1000) - USDT_LATE_MS)   # +6 ч после срока
-        amount = usdt.pick_amount(await self.usdt_price_for(uid), busy)
+        amount = usdt.pick_amount(price, busy)
         if amount is None:
             await self.bot.send_message(chat_id, t(lang, "usdt_busy"))
             return
         now_ms = int(time.time() * 1000)
-        oid = await self.db.usdt_create(uid, chat_id, aid, amount, config.usdt_days, now_ms,
+        oid = await self.db.usdt_create(uid, chat_id, aid, amount, days, now_ms,
                                         now_ms + config.usdt_order_min * 60_000)
         o = await self.pay_invoices(await self.db.usdt_get(oid), uid)
-        log.info("usdt order %s: user %s, %s USDT, account %s", oid, uid, usdt.fmt_usdt(amount), aid)
-        await self.bot.send_message(chat_id, self.usdt_order_text(lang, o, await self.usdt_price_for(uid)),
+        log.info("usdt order %s: user %s, %s USDT, %s days, account %s", oid, uid, usdt.fmt_usdt(amount), days, aid)
+        await self.bot.send_message(chat_id, self.usdt_order_text(lang, o, price),
                                     reply_markup=self.usdt_order_kb(lang, oid, o.get("cb_url"), o.get("xr_url")))
 
     async def usdt_check(self) -> int:
@@ -3176,12 +3205,14 @@ class App:
                 return
             if parts[1] == "new":
                 await c.answer()
-                await self.usdt_new_order(c.message.chat.id, uid, lang, None)
+                months = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 1
+                await self.usdt_new_order(c.message.chat.id, uid, lang, None, months)
             elif parts[1] == "acc" and len(parts) > 2 and parts[2].isdigit():
                 acc = await self.db.get_account(int(parts[2]))
                 await c.answer()
+                months = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else 1
                 await self.usdt_new_order(c.message.chat.id, uid, lang,
-                                          acc["id"] if acc and acc["user_id"] == uid else None)
+                                          acc["id"] if acc and acc["user_id"] == uid else None, months)
             elif parts[1] == "chk" and len(parts) > 2 and parts[2].isdigit():
                 o = await self.db.usdt_get(int(parts[2]))
                 if not o or o["user_id"] != uid:

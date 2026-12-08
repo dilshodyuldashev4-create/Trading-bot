@@ -246,6 +246,9 @@ class Config:
     trongrid_api_key: str = os.getenv("TRONGRID_API_KEY", "").strip()
     usdt_price: float = float(os.getenv("USDT_PRICE", "0") or 0)          # 0 — как AUTOTRADE_MONTH_USD
     usdt_days: int = int(os.getenv("USDT_DAYS", "30"))
+    # оплата сразу за несколько месяцев со скидкой: «месяцев:скидка %» через запятую (месяц = USDT_DAYS дней).
+    # 1:0,3:10,6:15,12:20 при 100 USDT → 100 / 270 / 510 / 960 USDT. Только «1:0» — как раньше, одна кнопка.
+    usdt_plans: str = os.getenv("USDT_PLANS", "1:0,3:10,6:15,12:20")
     usdt_order_min: int = int(os.getenv("USDT_ORDER_MIN", "120"))         # сколько минут ждём перевод по заявке
     usdt_check_sec: int = int(os.getenv("USDT_CHECK_SEC", "30"))
     # биржи берут комиссию за вывод — бот показывает сумму «с комиссией» для каждой (Имя:комиссия USDT через запятую;

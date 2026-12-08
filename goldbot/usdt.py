@@ -72,6 +72,27 @@ def parse_transfers(payload: dict, wallet: str) -> list[Transfer]:
     return out
 
 
+def parse_plans(raw: str) -> list[tuple[int, float]]:
+    """«1:0,3:10,12:20» → [(1, 0.0), (3, 10.0), (12, 20.0)] — месяцев и скидка %. Без 1 месяца — он добавляется
+    первым (продлить на месяц можно всегда); повторы и ошибки пропускаются."""
+    out: dict[int, float] = {}
+    for part in (raw or "").split(","):
+        m, _, d = part.partition(":")
+        try:
+            months, disc = int(m.strip()), float(d.strip() or 0)
+        except ValueError:
+            continue
+        if 1 <= months <= 36 and months not in out:
+            out[months] = min(max(disc, 0.0), 90.0)
+    out.setdefault(1, 0.0)
+    return sorted(out.items())
+
+
+def plan_price(month_price: float, months: int, disc: float) -> float:
+    """Цена за months месяцев со скидкой disc %, до цента."""
+    return round(month_price * months * (1 - disc / 100), 2)
+
+
 def parse_fees(raw: str) -> list[tuple[str, float]]:
     """«Binance:1,Bybit:1,Кошелёк:0» → [(«Binance», 1.0), …] — комиссия биржи за вывод USDT TRC20."""
     out = []
