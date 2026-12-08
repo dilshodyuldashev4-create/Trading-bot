@@ -5,7 +5,6 @@ import asyncio
 import html
 import json
 import logging
-import os
 import re
 import time
 from calendar import timegm
@@ -13,6 +12,7 @@ from calendar import timegm
 import aiohttp
 import feedparser
 
+from . import ai_status
 from .i18n import t
 
 log = logging.getLogger(__name__)
@@ -129,7 +129,7 @@ class NewsService:
         """Срочные новости: заголовки за последние minutes минут, которых бот ещё не видел, — оценка Claude
         (bias, strength, reason, headlines). None — новых заголовков нет, нет ключа или ошибка.
         Первый вызов только запоминает текущие заголовки, чтобы не дать сигнал по старой новости после запуска."""
-        if not (os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN")):
+        if not ai_status.has_key():
             return None
         items = self._select(await self._fetch_all(self.breaking_feeds), minutes / 60, 20)
         keys = {i["title"].lower() for i in items}
@@ -138,7 +138,8 @@ class NewsService:
             return None
         new = [i for i in items if i["title"].lower() not in self._seen]
         self._seen = (self._seen | keys) if len(self._seen) < 5000 else keys
-        if not new:
+        # ИИ выключен (нет баланса) — заголовки только запоминаем, чтобы после пополнения не сигналить по старым
+        if not new or not ai_status.enabled():
             return None
         result = await self._ask_bias(new, market, BREAKING_PROMPT.format(market=market or "нет данных"))
         if result is not None:
@@ -163,7 +164,7 @@ class NewsService:
         return out[:limit]
 
     async def _summarize(self, items: list[dict], lang: str = "ru", market: str = "") -> str | None:
-        if not (os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN")):
+        if not ai_status.usable():
             return None
         import anthropic
 
@@ -181,10 +182,12 @@ class NewsService:
             )
         except anthropic.APIStatusError as e:
             log.warning("claude error %s: %s", e.status_code, e.message)
+            ai_status.note_error(e)
             return None
         except anthropic.APIConnectionError:
             log.warning("claude connection error")
             return None
+        ai_status.note_ok()
         if resp.stop_reason == "refusal":
             return None
         return "".join(b.text for b in resp.content if b.type == "text").strip() or None
@@ -210,7 +213,7 @@ class NewsService:
     async def bias(self, market: str = "", ttl: int | None = None) -> dict | None:
         """Оценка фона новостей для золота через Claude (кэш bias_ttl секунд). None — нет ключа, баланса или новостей."""
         ttl = ttl or self.bias_ttl
-        if not (os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN")):
+        if not ai_status.usable():
             return None
         async with self._bias_lock:
             if self._bias and time.time() - self._bias[0] < ttl:
@@ -228,7 +231,7 @@ class NewsService:
 
     async def event_bias(self, market: str, ev: dict, ttl: int = 600) -> dict | None:
         """Свежая оценка рынка перед/во время важной новости: сама новость + геополитика (кэш 10 минут)."""
-        if not (os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN")):
+        if not ai_status.usable():
             return None
         key = f"{ev.get('ts')}|{ev.get('title')}|{ev.get('actual')}"
         async with self._bias_lock:
@@ -265,10 +268,12 @@ class NewsService:
             )
         except anthropic.APIStatusError as e:
             log.warning("claude bias error %s: %s", e.status_code, e.message)
+            ai_status.note_error(e)
             return None
         except anthropic.APIConnectionError:
             log.warning("claude bias connection error")
             return None
+        ai_status.note_ok()
         if resp.stop_reason in ("refusal", "max_tokens"):
             return None
         try:

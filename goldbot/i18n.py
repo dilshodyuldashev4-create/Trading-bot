@@ -1667,6 +1667,9 @@ REF_TEXTS: dict[str, dict[str, str]] = {
         "ref_got_bonus": ("🎁 <b>Награда: +{days} дней автоторговли.</b> Всего бесплатных дней: {total}. "
                           "Подключите счёт в «🤖 Автоторговля», платить не нужно."),
         "ref_friend_paid": "💎 Приглашённый вами друг подключил автоторговлю. Спасибо, что рекомендуете нас!",
+        "fn_connect1": '🤖 Хотите, чтобы бот торговал за вас? Подключите счёт MT4/MT5 за пару минут — сделки по сигналам будут открываться и закрываться сами.',
+        "fn_connect2": '⏰ Напоминаем: бот может сам открывать и закрывать сделки по сигналам на вашем счёте. Сигналы остаются бесплатными, автоторговля — по желанию. Больше напоминать не будем.',
+        "fn_pay": '💳 Вы начали оплату автоторговли, но не завершили её. Если что-то не получилось, нажмите кнопку ниже — бот создаст новую заявку.',
         "share_win": "✅ Сигнал по золоту XAUUSD #{id} {side} закрыт в плюсе: +{pips} пипсов. Сигналы бесплатные:",
     },
     "en": {
@@ -1689,6 +1692,9 @@ REF_TEXTS: dict[str, dict[str, str]] = {
         "ref_got_bonus": ("🎁 <b>Reward: +{days} days of auto-trading.</b> Free days in total: {total}. "
                           "Connect an account in «🤖 Auto trading», no payment needed."),
         "ref_friend_paid": "💎 A friend you invited connected auto-trading. Thank you for recommending us!",
+        "fn_connect1": '🤖 Want the bot to trade for you? Connect your MT4/MT5 account in a couple of minutes and trades from the signals will open and close by themselves.',
+        "fn_connect2": "⏰ A reminder: the bot can open and close signal trades on your account by itself. Signals stay free, auto-trading is optional. We won't remind you again.",
+        "fn_pay": "💳 You started paying for auto-trading but didn't finish. If something went wrong, tap the button below and the bot will create a new payment.",
         "share_win": "✅ Gold XAUUSD signal #{id} {side} closed in profit: +{pips} pips. Signals are free:",
     },
     "uz": {
@@ -1712,6 +1718,9 @@ REF_TEXTS: dict[str, dict[str, str]] = {
         "ref_got_bonus": ("🎁 <b>Mukofot: +{days} kun avtosavdo.</b> Jami bepul kunlar: {total}. "
                           "«🤖 Avtosavdo» boʻlimida hisobni ulang, toʻlash shart emas."),
         "ref_friend_paid": "💎 Siz taklif qilgan doʻstingiz avtosavdoni uladi. Bizni tavsiya qilganingiz uchun rahmat!",
+        "fn_connect1": '🤖 Bot siz uchun savdo qilishini xohlaysizmi? MT4/MT5 hisobingizni bir necha daqiqada ulang — signallar boʻyicha bitimlar oʻzi ochiladi va yopiladi.',
+        "fn_connect2": '⏰ Eslatma: bot hisobingizda signallar boʻyicha bitimlarni oʻzi ochib-yopishi mumkin. Signallar bepul qoladi, avtosavdo — ixtiyoriy. Boshqa eslatmaymiz.',
+        "fn_pay": '💳 Avtosavdo uchun toʻlovni boshladingiz, lekin yakunlamadingiz. Biror narsa chiqmagan boʻlsa, pastdagi tugmani bosing — bot yangi toʻlov yaratadi.',
         "share_win": "✅ Oltin XAUUSD signali #{id} {side} foyda bilan yopildi: +{pips} pips. Signallar bepul:",
     },
 }
