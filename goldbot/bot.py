@@ -40,7 +40,7 @@ from . import daily_report as dr
 from . import prop as pr
 from . import prop_signals as ps
 from .tg_safe import StaleCallbackMiddleware
-from .autotrade import split_volume, BROKERS, AutoTrader, BrokerMarket, MetaApi, MetaApiError, demo_servers, sl_tp_dist
+from .autotrade import fmt_pnl, summarize_results, split_volume, BROKERS, AutoTrader, BrokerMarket, MetaApi, MetaApiError, demo_servers, sl_tp_dist
 from .config import config
 from .db import DB, now
 from .chart import render_signal, render_stats
@@ -321,6 +321,43 @@ def part_split(lang: str, s: dict, status: str | None = None) -> str:
     return t(lang, "part_split", pct=f"{100 * part:.0f}", tp1=f"{s['tp1']:.2f}", p1=f"{tp1_move_pips(s):+.0f}",
              rest=f"{100 * (1 - part):.0f}", exit=f"{level:.2f}", p2=f"{move_pips(s, status):+.0f}",
              total=f"{signal_pips(s, status):+.0f}")
+
+
+def real_result_line(lang: str, rows: list[dict], at: datetime | None = None) -> str:
+    """Строка меню автоторговли: итог счёта у брокера за 7 дней, 30 дней и всё время ("" — сделок ещё нет)."""
+    if not rows:
+        return ""
+    at = at or now()
+
+    def since(days: int) -> list[dict]:
+        return [r for r in rows if r.get("closed_at") and datetime.fromisoformat(r["closed_at"]) >= at - timedelta(days=days)]
+    s = summarize_results(rows)
+    return t(lang, "at_acc_real", week=fmt_pnl(summarize_results(since(7))["pnl"]),
+             month=fmt_pnl(summarize_results(since(30))["pnl"]), all=fmt_pnl(s["pnl"]), n=s["n"], win=s["win"])
+
+
+def real_report(rows: list[dict], title: str) -> str:
+    """Отчёт админу /real: итог автоторговли у брокера по всем счетам и проскальзывание входа."""
+    if not rows:
+        return f"💵 <b>{title}</b>\n\nЗакрытых у брокера сделок пока нет."
+    s = summarize_results(rows)
+    out = [f"💵 <b>{title}</b>", "",
+           f"Итог у брокера: <b>{fmt_pnl(s['pnl'])}</b>",
+           f"Сделок: {s['n']}, в плюсе: {s['win']} ({100 * s['win'] / s['n']:.0f}%)"]
+    if s["slip_avg"] is not None:
+        out.append(f"Проскальзывание входа против цены сигнала: в среднем <b>{s['slip_avg']:+.1f} п</b>, "
+                   f"худшее {s['slip_max']:+.1f} п (+ — хуже сигнала, − — лучше; сюда входит и разница котировок)")
+    by_acc: dict[str, list[dict]] = {}
+    for r in rows:
+        by_acc.setdefault(str(r.get("login") or r["account_id"]), []).append(r)
+    out += ["", "<b>По счетам:</b>"]
+    for login, rs in sorted(by_acc.items(), key=lambda kv: -sum(float(r.get("profit") or 0) for r in kv[1])):
+        a = summarize_results(rs)
+        kind = "проп" if rs[0].get("prop_plan") else ("демо" if rs[0].get("demo") else "реальный")
+        slip = f", проскальзывание {a['slip_avg']:+.1f} п" if a["slip_avg"] is not None else ""
+        out.append(f"{html.escape(login)} ({kind}, user {rs[0]['user_id']}): {fmt_pnl(a['pnl'])}, "
+                   f"сделок {a['n']}, в плюсе {a['win']}{slip}")
+    return "\n".join(out)
 
 
 STATS_PERIODS = {"week": 7, "month": 30, "all": None}   # кнопки под «Статистикой»: дней назад (None — всё время)
@@ -1832,6 +1869,7 @@ class App:
                                         reply_markup=InlineKeyboardMarkup(inline_keyboard=connect_rows))
             return
         off = await self.db.get_kv("autotrade_off") == "1"
+        results = await self.db.auto_results(uid=uid)   # закрытые у брокера сделки подписчика
         blocks, rows = [], []
         for acc in accs:
             state = t(lang, "at_global_off") if off else t(lang, "at_on" if acc["enabled"] else "at_paused")
@@ -1845,6 +1883,7 @@ class App:
             else:
                 block += t(lang, "at_acc_risk", risk=f"{self.autotrader.account_risk(acc):g}",
                            max_lot=f"{config.autotrade_max_lot:g}")
+            block += real_result_line(lang, [r for r in results if r["account_id"] == acc["id"]])
             blocks.append(block + self.paid_line(uid, acc, lang))
             login, aid = acc["login"], acc["id"]
             row = [_btn(t(lang, "btn_pause_acc", login=login), f"at:pause:{aid}") if acc["enabled"]
@@ -2386,6 +2425,20 @@ class App:
             except Exception:  # noqa: BLE001
                 log.exception("reconcile")
 
+    async def results_loop(self, every: float = 600) -> None:
+        """Раз в 10 минут: итог закрытых сделок автоторговли из истории брокера (MetaApi) — в базу."""
+        if not self.autotrader:
+            return
+        await asyncio.sleep(60)
+        while True:
+            try:
+                n = await self.autotrader.sync_results()
+                if n:
+                    log.info("broker results saved: %s", n)
+            except Exception:  # noqa: BLE001
+                log.exception("sync results")
+            await asyncio.sleep(every)
+
     async def prop_loop(self) -> None:
         """Каждые 20 с: средства проп-счетов против лимитов FundedNext, торговые дни, прохождение этапа."""
         if not self.autotrader:
@@ -2853,6 +2906,7 @@ class App:
                                        "/usdt — заявки на оплату USDT, /usdtok &lt;номер&gt; — подтвердить вручную\n"
                                        "/refs — кто больше всех пригласил друзей\n"
                                        "/exportdb — свежая копия базы файлом\n"
+                                       "/real week|month|all — настоящий итог автоторговли у брокера и проскальзывание\n"
                                        "/aibrain — ИИ-мозг: что ИИ взял бы и что пропустил бы (теневой режим)\n"
                                        "/feed — откуда сейчас берутся цены (брокер или запасной источник)\n"
                                        "/channel — Telegram-канал: подключение, язык постов, тестовый пост")
@@ -2986,6 +3040,25 @@ class App:
             if status == "sl":
                 await self.engine.check_day_stop()
             await m.answer(f"✅ Сигнал #{sid} закрыт: {status.upper()}, сообщение отправлено всем")
+
+        @r.message(Command("real"))
+        async def real_cmd(m: Message, command: CommandObject | None = None):
+            """/real [week|month|all] — настоящий итог автоторговли у брокера по всем счетам и проскальзывание."""
+            if not self.is_admin(m.from_user.id):
+                return
+            arg = ((command.args or "").strip().lower() if command else "") or "week"
+            names = {"week": "за 7 дней", "month": "за 30 дней", "all": "за всё время"}
+            if arg not in names:
+                await m.answer("/real week | month | all")
+                return
+            if self.autotrader:
+                try:
+                    await self.autotrader.sync_results()
+                except Exception:  # noqa: BLE001
+                    log.warning("sync results", exc_info=True)
+            days = STATS_PERIODS[arg]
+            rows = await self.db.auto_results(since=now() - timedelta(days=days) if days else None)
+            await self.send_long(m.chat.id, real_report(rows, f"Автоторговля {names[arg]}"))
 
         @r.message(Command("exportdb"))
         async def exportdb_cmd(m: Message):
@@ -3867,6 +3940,14 @@ class App:
             v = res.get(x["signal_id"])
             if v is not None:
                 pnl[x["user_id"]] = pnl.get(x["user_id"], 0.0) + money(x["lot"], abs(v)) * (1 if v >= 0 else -1)
+        real: dict[int, list[dict]] = {}   # автоторговля: настоящий итог счетов у брокера за неделю
+        if self.autotrader:
+            try:
+                await self.autotrader.sync_results()
+            except Exception:  # noqa: BLE001
+                log.warning("sync results before weekly report", exc_info=True)
+        for r in await self.db.auto_results(since=start.to_pydatetime()):
+            real.setdefault(r["user_id"], []).append(r)
         images: dict[str, bytes] = {}
         if rows:
             for lang in LANGS:
@@ -3883,6 +3964,9 @@ class App:
             if u in pnl:
                 v = pnl[u]
                 body += t(lang, "weekly_lot", pnl=f"{'+' if v >= 0 else '−'}${fmt_usd(abs(v))}")
+            if u in real:
+                rs = summarize_results(real[u])
+                body += t(lang, "at_week_real", pnl=fmt_pnl(rs["pnl"]), n=rs["n"], win=rs["win"])
             if lang in images:
                 return self.bot.send_photo(u, BufferedInputFile(images[lang], "week.png"), caption=body)
             return self.bot.send_message(u, body)
@@ -4180,6 +4264,7 @@ class App:
             asyncio.create_task(self.prop_loop()),
             asyncio.create_task(self.live_card_loop()),
             asyncio.create_task(self.reconcile_loop()),
+            asyncio.create_task(self.results_loop()),
             asyncio.create_task(self.release_offer_on_start()),
             asyncio.create_task(self.video_check_loop()),
             asyncio.create_task(self.price_alert_loop()),
