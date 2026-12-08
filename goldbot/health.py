@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from .tg_safe import is_stale_query
+
 
 # короткие обрывы связи сервера с Telegram: aiogram сам переподключается, админу о каждом — не пишем
 NET_ERRORS = ("TelegramNetworkError", "TelegramServerError", "ClientConnectorError", "ServerDisconnectedError")
@@ -42,6 +44,8 @@ class AlertHandler(logging.Handler):
             if record.exc_info and record.exc_info[1] is not None:
                 e = record.exc_info[1]
                 text += f"\n{type(e).__name__}: {e}"
+            if is_stale_query(text):   # кнопка уже сработала, просто ответ опоздал — админу не нужно
+                return
             if is_net_error(text):
                 self.net_at, self.net_error = time.monotonic(), text[:500]
                 return
