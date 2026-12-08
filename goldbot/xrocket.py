@@ -149,6 +149,27 @@ class XRocketPay:
 
         return await self._each(lambda api: current(api) if api == "current" else legacy(api))
 
+    async def payout(self, tg_user_id: int, amount: float, client_id: str, description: str = "") -> dict:
+        """Перевод USDT с баланса приложения xRocket пользователю Telegram (выплата партнёру).
+        client_id — свой номер выплаты: повтор с тем же номером не платит второй раз. Возвращает ответ API."""
+        amt = f"{float(amount):.2f}"
+
+        async def current(api):
+            return await self._http(api, "POST", "/payouts", {
+                "target": str(tg_user_id), "targetType": "telegram_user_id", "asset": "USDT", "amount": amt,
+                "clientPayoutId": client_id, "description": description[:200]})
+
+        async def legacy(api):
+            return await self._http(api, "POST", "/app/transfer", {
+                "tgUserId": int(tg_user_id), "currency": "USDT", "amount": float(amt), "transferId": client_id,
+                "description": description[:200]})
+
+        res = await self._each(lambda api: current(api) if api == "current" else legacy(api))
+        status = str((res or {}).get("status") or "").lower()
+        if status == "failed":
+            raise XRocketError(f"payout failed: {res}")
+        return res or {}
+
     async def invoice(self, invoice_id: str) -> dict:
         async def get(api):
             if api == "current":

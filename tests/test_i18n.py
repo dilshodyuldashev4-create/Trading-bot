@@ -92,7 +92,8 @@ class NewsTranslateTests(unittest.TestCase):
 
 class ExtraLanguagesTests(unittest.TestCase):
     """Новые языки из goldbot/locales: перевод подписчицкой части, плейсхолдеры, мини-приложение."""
-    SKIP = ("at_", "prop_", "ps_", "usdt_")   # длинные тексты автоторговли/проп/оплаты — из языка-запаски
+    # длинные тексты автоторговли/проп/оплаты и выплат партнёрам — из языка-запаски
+    SKIP = ("at_", "prop_", "ps_", "usdt_", "refm_")
 
     def test_locales_translate_user_texts_with_same_placeholders(self):
         from goldbot import webapp_texts

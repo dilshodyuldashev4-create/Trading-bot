@@ -57,6 +57,11 @@ from .health import TG_FILE_LIMIT, AlertHandler, Watch, backup_db, export_db, ma
 log = logging.getLogger(__name__)
 
 
+def fmt_cents(cents: int) -> str:
+    """1234 → «12.34», 1200 → «12»."""
+    return f"{cents / 100:.2f}".rstrip("0").rstrip(".")
+
+
 def menu(lang: str) -> ReplyKeyboardMarkup:
     b = lambda key: KeyboardButton(text=t(lang, key))  # noqa: E731
     return ReplyKeyboardMarkup(resize_keyboard=True, keyboard=[
@@ -609,10 +614,15 @@ class App:
         bonus = await self.db.bonus_days(uid)
         if bonus:
             text += t(lang, "ref_bonus", days=bonus)
+        text += await self.refm_text(uid, lang)
         text += await self.contest_text(uid, lang)
         btn = await self.share_button(uid, lang, t(lang, "ref_share_text"), "btn_invite_share")
+        rows = [[btn]] if btn else []
+        pay = self.refm_kb(lang, await self.db.ref_balance(uid))
+        if pay:
+            rows += pay.inline_keyboard
         await self.bot.send_message(chat_id, text, disable_web_page_preview=True,
-                                    reply_markup=InlineKeyboardMarkup(inline_keyboard=[[btn]]) if btn else None)
+                                    reply_markup=InlineKeyboardMarkup(inline_keyboard=rows) if rows else None)
 
     # ── конкурс приглашений месяца ───────────────────────────────────────────
     @staticmethod
@@ -763,6 +773,99 @@ class App:
         text = t(lang, "ref_friend_paid") + "\n\n" + await self.ref_grant(ref, config.ref_paid_days)
         log.info("referral: %s paid auto trading, %s gets %s days", friend, ref, config.ref_paid_days)
         await self._send(ref, lambda: self.bot.send_message(ref, text))
+
+    # ── деньги партнёрам: REF_COMMISSION_PCT % от каждой оплаты друга ──────────
+    async def ref_commission(self, friend: int, paid_cents: int, tx: str) -> int:
+        """Приглашённый друг оплатил автоторговлю в USDT — пригласившему процент на баланс. Возвращает центы."""
+        if config.ref_commission_pct <= 0 or paid_cents <= 0:
+            return 0
+        ref = (await self.db.get_user(friend) or {}).get("referred_by")
+        if not ref or ref == friend:
+            return 0
+        cents = int(paid_cents * config.ref_commission_pct / 100)
+        if cents <= 0 or not await self.db.add_ref_earning(ref, friend, tx, cents):
+            return 0
+        bal = await self.db.ref_balance(ref)
+        lang = await self.lang_of(ref)
+        text = t(lang, "refm_got", amount=fmt_cents(cents), pct=f"{config.ref_commission_pct:g}", balance=fmt_cents(bal))
+        text += (t(lang, "refm_can_withdraw") if bal >= config.ref_payout_min * 100
+                 else t(lang, "refm_min", min=f"{config.ref_payout_min:g}"))
+        log.info("referral commission: %s paid, %s gets %s cents (balance %s)", friend, ref, cents, bal)
+        await self._send(ref, lambda: self.bot.send_message(ref, text, reply_markup=self.refm_kb(lang, bal)))
+        return cents
+
+    def refm_kb(self, lang: str, bal: int) -> InlineKeyboardMarkup | None:
+        if config.ref_commission_pct <= 0 or bal < config.ref_payout_min * 100:
+            return None
+        return InlineKeyboardMarkup(inline_keyboard=[[_btn(t(lang, "refm_btn", amount=fmt_cents(bal)), "refm:req")]])
+
+    async def refm_text(self, uid: int, lang: str) -> str:
+        """Блок «💸 Деньги за друзей» для экрана «Пригласить друга»."""
+        if config.ref_commission_pct <= 0:
+            return ""
+        earned, paid = await self.db.ref_earned(uid)
+        return t(lang, "refm_info", pct=f"{config.ref_commission_pct:g}", earned=fmt_cents(earned),
+                 paid=fmt_cents(paid), balance=fmt_cents(await self.db.ref_balance(uid)),
+                 min=f"{config.ref_payout_min:g}")
+
+    async def refm_request(self, uid: int, lang: str) -> str:
+        """Партнёр просит вывести баланс: заявка админам. Возвращает текст ответа партнёру."""
+        if any(p["ref_id"] == uid for p in await self.db.ref_payouts("pending", 500)):
+            return t(lang, "refm_pending")
+        bal = await self.db.ref_balance(uid)
+        if config.ref_commission_pct <= 0 or bal < config.ref_payout_min * 100:
+            return t(lang, "refm_min", min=f"{config.ref_payout_min:g}").strip()
+        pid = await self.db.add_ref_payout(uid, bal)
+        if pid is None:
+            return t(lang, "refm_pending")
+        u = await self.db.get_user(uid) or {}
+        who = html.escape(u.get("first_name") or "—") + (f" (@{html.escape(u['username'])})" if u.get("username") else "")
+        earned, paid = await self.db.ref_earned(uid)
+        text = (f"💸 <b>Заявка на выплату партнёру #{pid}</b>\n{who}, id <code>{uid}</code>\n"
+                f"Сумма: <b>{fmt_cents(bal)} USDT</b> (всего начислено {fmt_cents(earned)}, выплачено {fmt_cents(paid)})\n"
+                f"Друзей пригласил: {await self.db.ref_count(uid)}")
+        rows = []
+        if config.xrocket_token:
+            rows.append([_btn("🚀 Отправить через xRocket", f"refm:send:{pid}")])
+        rows.append([_btn("✅ Уже выплатил сам", f"refm:done:{pid}"), _btn("❌ Отклонить", f"refm:no:{pid}")])
+        kb = InlineKeyboardMarkup(inline_keyboard=rows)
+        for a in config.admin_ids:
+            await self._send(a, lambda a=a: self.bot.send_message(a, text, reply_markup=kb))
+        log.info("referral payout request #%s: %s, %s cents", pid, uid, bal)
+        return t(lang, "refm_requested", amount=fmt_cents(bal))
+
+    async def refm_finish(self, pid: int, action: str) -> str:
+        """Админ решил по заявке: send — платим через xRocket, done — уже заплатил сам, no — отклонить.
+        Возвращает текст для админа."""
+        p = await self.db.get_ref_payout(pid)
+        if not p or p["status"] != "pending":
+            return f"Заявка #{pid} уже закрыта" if p else f"Заявки #{pid} нет"
+        uid, lang = p["ref_id"], await self.lang_of(p["ref_id"])
+        amount = fmt_cents(p["cents"])
+        if action == "send":
+            if not config.xrocket_token:
+                return "XROCKET_TOKEN не задан — заплатите сами и нажмите «Уже выплатил сам»"
+            try:
+                res = await xr.XRocketPay(config.xrocket_token, config.xrocket_api_url).payout(
+                    uid, p["cents"] / 100, f"refpay-{pid}", "XAUUSD Gold: partner reward")
+            except Exception as e:  # noqa: BLE001
+                log.warning("xrocket payout #%s: %s", pid, e)
+                return (f"⚠️ xRocket не выплатил #{pid}: {html.escape(str(e))[:300]}\n\nПроверьте баланс USDT "
+                        f"в приложении xRocket или заплатите сами и нажмите «Уже выплатил сам».")
+            note = f"xrocket:{res.get('payoutId') or res.get('id') or ''}"
+            if not await self.db.finish_ref_payout(pid, "paid", note):
+                return f"Заявка #{pid} уже закрыта"
+            await self._send(uid, lambda: self.bot.send_message(uid, t(lang, "refm_paid_xr", amount=amount)))
+            return f"✅ #{pid}: {amount} USDT отправлено через xRocket"
+        if action == "done":
+            if not await self.db.finish_ref_payout(pid, "paid", "manual"):
+                return f"Заявка #{pid} уже закрыта"
+            await self._send(uid, lambda: self.bot.send_message(uid, t(lang, "refm_paid", amount=amount)))
+            return f"✅ #{pid}: отмечено выплаченным ({amount} USDT)"
+        if not await self.db.finish_ref_payout(pid, "rejected", "admin"):
+            return f"Заявка #{pid} уже закрыта"
+        await self._send(uid, lambda: self.bot.send_message(uid, t(lang, "refm_rejected", amount=amount)))
+        return f"❌ #{pid}: отклонено, {amount} USDT вернулись на баланс партнёра"
 
     async def to_channel(self, make, raise_errors: bool = False):
         """make(chat_id, lang) → корутина отправки. Ошибка канала не мешает рассылке подписчикам."""
@@ -1571,6 +1674,7 @@ class App:
                  usdt.fmt_usdt(o["amount"]), tx)
         await self.db.add_payment(uid, round(got / 10 ** (usdt.DECIMALS - 2)), "USDT", tx)
         self.spawn(self.ref_friend_paid(uid))
+        self.spawn(self.ref_commission(uid, round(got / 10 ** (usdt.DECIMALS - 2)), tx))
         try:
             await self.grant_paid(o["chat_id"], uid, o["account_id"], o["days"],
                                   pay_text=f"{usdt.fmt_usdt(got)} USDT ({via})", usdt_conn=True, tx=tx)
@@ -3346,10 +3450,52 @@ class App:
         # нажатие кнопки меню во время анкеты или подключения счёта открывает раздел, а не считается ответом
         self._register_propsig()
         self._register_autotrade()
+        self._register_more()
 
         @r.message(CapitalStates.waiting, F.text, ~F.text.startswith("/"))
         async def capital_bad(m: Message):  # ждём капитал, а прислали не число и не кнопку меню
             await m.answer(t(await self.lang_of(m.from_user.id), "cap_bad"))
+
+    def _register_more(self) -> None:
+        """Деньги партнёрам, отзывы, пауза счёта при просадке."""
+        r = self.router
+
+        @r.callback_query(F.data.startswith("refm:"))
+        async def refm_cb(c: CallbackQuery):
+            uid, parts = c.from_user.id, c.data.split(":")
+            if parts[1] == "req":
+                await c.answer()
+                await c.message.answer(await self.refm_request(uid, await self.lang_of(uid)))
+            elif parts[1] in ("send", "done", "no") and len(parts) > 2 and parts[2].isdigit() and self.is_admin(uid):
+                await c.answer()
+                res = await self.refm_finish(int(parts[2]), parts[1])
+                if res.startswith(("✅", "❌")):
+                    try:
+                        await c.message.edit_reply_markup(reply_markup=None)
+                    except Exception:  # noqa: BLE001
+                        pass
+                await c.message.answer(res)
+            else:
+                await c.answer()
+
+        @r.message(Command("refpays"))
+        async def refpays_cmd(m: Message):
+            """Админ: последние заявки партнёров на выплату."""
+            if not self.is_admin(m.from_user.id):
+                return
+            rows = await self.db.ref_payouts(n=20)
+            lines = [f"💸 <b>Выплаты партнёрам</b> ({config.ref_commission_pct:g} % от оплат друзей)"]
+            for p in rows:
+                lines.append(f"#{p['id']} · id {p['ref_id']} · {fmt_cents(p['cents'])} USDT · {p['status']}"
+                             + (f" · {html.escape(p['note'] or '')}" if p.get("note") else ""))
+            if not rows:
+                lines.append("Заявок пока нет.")
+            await m.answer("\n".join(lines))
+
+        self._register_reviews()
+
+    def _register_reviews(self) -> None:
+        """Отзывы подписчиков (ниже)."""
 
     def _register_autotrade(self) -> None:
         r = self.router

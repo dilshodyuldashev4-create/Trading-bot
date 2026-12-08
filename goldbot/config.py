@@ -277,6 +277,11 @@ class Config:
     # кто пригласил REF_DISCOUNT_FRIENDS друзей и больше — скидка REF_DISCOUNT_PCT % на автоторговлю (USDT; 0 — выкл.)
     ref_discount_friends: int = int(os.getenv("REF_DISCOUNT_FRIENDS", "10"))
     ref_discount_pct: float = float(os.getenv("REF_DISCOUNT_PCT", "50"))
+    # деньги партнёрам: с каждой оплаты автоторговли приглашённого друга пригласившему REF_COMMISSION_PCT % в USDT
+    # (0 — выкл.). Вывести можно от REF_PAYOUT_MIN USDT; каждую выплату подтверждает админ, бот платит через @xRocket
+    # (нужен XROCKET_TOKEN и USDT на балансе приложения xRocket) или админ платит сам и жмёт «Выплачено».
+    ref_commission_pct: float = float(os.getenv("REF_COMMISSION_PCT", "20"))
+    ref_payout_min: float = float(os.getenv("REF_PAYOUT_MIN", "10"))
     # защита обычного счёта от плохих дней (reports/day_guard_research.md), день — по времени сервера (PROP_DAY_TZ):
     # после AUTOTRADE_DAY_LOSSES Stop Loss за день — до завтра без новых сделок (0 — выкл.); AUTOTRADE_DAY_SIDE=1 —
     # за день только в сторону первой сделки дня; баланс ниже своего максимума на AUTOTRADE_DD_PCT % — риск ×
