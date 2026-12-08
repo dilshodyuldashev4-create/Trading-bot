@@ -1691,13 +1691,12 @@ class App:
         return await self.db.usdt_get(o["id"])
 
     async def usdt_new_order(self, chat_id: int, uid: int, lang: str, aid: int | None, months: int = 1) -> None:
-        """Заявка на оплату USDT за months месяцев: уникальная сумма на USDT_ORDER_MIN минут (та же заявка,
-        если уже открыта на тот же счёт и срок)."""
-        if months not in dict(usdt.parse_plans(config.usdt_plans)):
-            months = 1
+        """Заявка на оплату USDT: уникальная сумма на USDT_ORDER_MIN минут (та же заявка, если уже открыта)."""
+        pending = await self.db.usdt_pending()
+        # срок: months месяцев по тарифу USDT_PLANS (неизвестный — 1 месяц); та же заявка — на тот же счёт и срок
+        months = months if months in dict(usdt.parse_plans(config.usdt_plans)) else 1
         days = config.usdt_days * months
         price = await self.plan_price_for(uid, months)
-        pending = await self.db.usdt_pending()
         for o in pending:
             if o["user_id"] == uid and o["account_id"] == aid and o["days"] == days:
                 o = await self.pay_invoices(o, uid)
@@ -4681,6 +4680,7 @@ class App:
             asyncio.create_task(self.morning_review_loop()),
             asyncio.create_task(self.autotrade_billing_loop()),
             asyncio.create_task(self.usdt_loop()),
+            asyncio.create_task(self.review_loop()),
             asyncio.create_task(self.prop_loop()),
             asyncio.create_task(self.live_card_loop()),
             asyncio.create_task(self.reconcile_loop()),
@@ -4689,7 +4689,6 @@ class App:
             asyncio.create_task(self.video_check_loop()),
             asyncio.create_task(self.price_alert_loop()),
             asyncio.create_task(self.contest_loop()),
-            asyncio.create_task(self.review_loop()),
             asyncio.create_task(self.site_loop()),
         ]
         if self.webapp:
