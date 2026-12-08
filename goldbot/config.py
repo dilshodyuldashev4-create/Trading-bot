@@ -290,6 +290,12 @@ class Config:
     autotrade_day_side: bool = os.getenv("AUTOTRADE_DAY_SIDE", "0") not in ("0", "false", "no", "")
     autotrade_dd_pct: float = float(os.getenv("AUTOTRADE_DD_PCT", "0"))
     autotrade_dd_mult: float = float(os.getenv("AUTOTRADE_DD_MULT", "0.5"))
+    # проверка подключённых счетов раз в ACCOUNT_CHECK_MIN минут (0 — выкл.): нет связи с брокером (сменили пароль,
+    # демо истёк), счёт выключен или удалён в MetaApi, торговля запрещена, мало свободной маржи — подписчику и
+    # админу сообщение сразу, а не когда сделка не откроется. AUTOTRADE_PAUSE_DD — средства обычного счёта ниже
+    # своего максимума на столько % — бот ставит автоторговлю на паузу и спрашивает подписчика (0 — выкл.)
+    account_check_min: int = int(os.getenv("ACCOUNT_CHECK_MIN", "30"))
+    autotrade_pause_dd: float = float(os.getenv("AUTOTRADE_PAUSE_DD", "15"))
     # проп-счета FundedNext, всё в % от размера счёта: риск на сделку и на сильный сигнал (больше PROP_MAX_TRADE_PCT ≤ 1 %
     # бот не ставит), за день все сделки вместе — не больше PROP_RISK_CAP ≤ 3 %, подушка до лимитов
     # FundedNext (ближе — бот закрывает сделки и останавливается), что закрывать у лимита:

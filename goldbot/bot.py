@@ -73,6 +73,11 @@ def menu(lang: str) -> ReplyKeyboardMarkup:
     ])
 
 
+# проверка счетов — что пишем админу
+ACW_ADMIN = {"gone": "❌ счёта нет в MetaApi (удалён)", "undeployed": "❌ выключен в MetaApi",
+             "broker": "❌ нет связи с брокером (сменили пароль или демо истёк)", "trade_off": "⛔️ торговля запрещена",
+             "margin": "⚠️ свободной маржи меньше 10 % средств"}
+
 # прежние подписи кнопки приложения: могли остаться в клавиатуре у подписчиков — нажатие тоже открывает приложение
 APP_OLD_TEXTS = frozenset({"🟡 Приложение", "🟡 App", "🟡 Ilova"})
 
@@ -2519,6 +2524,127 @@ class App:
             except Exception:  # noqa: BLE001
                 log.exception("reconcile")
 
+    # ── проверка подключённых счетов и пауза при просадке ─────────────────────
+    async def account_problem(self, acc: dict) -> tuple[str, dict]:
+        """Проблема счёта (код или "") и данные счёта из MetaApi (balance, equity, …), если связь есть."""
+        api = self.autotrader.api
+        try:
+            meta = await api.get_account(acc["meta_id"], timeout=60)
+        except MetaApiError as e:
+            if e.status == 404 or e.code == "NotFoundError":
+                return "gone", {}
+            raise
+        state, conn = meta.get("state"), meta.get("connectionStatus")
+        if state in ("UNDEPLOYED", "UNDEPLOYING"):
+            return "undeployed", {}
+        if state != "DEPLOYED":
+            return "", {}   # разворачивается — посмотрим в следующий раз
+        if conn != "CONNECTED":
+            return "broker", {}
+        info = await api.account_info(acc["meta_id"], acc["region"], timeout=60)
+        if self.autotrader.price_only(acc):
+            return "", info
+        equity = float(info.get("equity") or 0)
+        if info.get("tradeAllowed") is False:
+            return "trade_off", info
+        free = info.get("freeMargin")
+        if equity > 0 and free is not None and float(free) < equity * 0.1:
+            return "margin", info
+        return "", info
+
+    async def account_watch(self) -> int:
+        """Раз в ACCOUNT_CHECK_MIN минут: проблемы счетов и просадка. Сообщение — когда та же проблема видна вторую
+        проверку подряд (короткий сбой MetaApi не тревожит). Возвращает, сколько сообщений отправлено."""
+        if not self.autotrader:
+            return 0
+        sent = 0
+        for acc in await self.db.trade_accounts(enabled_only=True, exempt=self.autotrader.free_ids):
+            if acc["user_id"] in self._connecting:
+                continue
+            try:
+                code, info = await self.account_problem(acc)
+            except Exception as e:  # noqa: BLE001
+                log.warning("account watch %s: %s", acc["login"], e)
+                continue
+            sent += await self._watch_problem(acc, code)
+            if info and not code:
+                sent += await self._watch_drawdown(acc, info)
+        return sent
+
+    async def _watch_problem(self, acc: dict, code: str) -> int:
+        aid, uid = acc["id"], acc["user_id"]
+        seen = await self.db.get_kv(f"acw_seen:{aid}") or ""
+        told = await self.db.get_kv(f"acw:{aid}") or ""
+        await self.db.set_kv(f"acw_seen:{aid}", code)
+        lang = await self.lang_of(uid)
+        if code and code == seen and code != told:   # вторая проверка подряд — сообщаем один раз
+            await self.db.set_kv(f"acw:{aid}", code)
+            text = t(lang, "at_acc_prefix", login=acc["login"]) + t(lang, f"at_w_{code}")
+            await self._send(uid, lambda: self.bot.send_message(uid, text))
+            u = await self.db.get_user(uid) or {}
+            await self.notify_admins(f"🩺 Счёт {html.escape(str(acc['login']))} (id {uid}, "
+                                     f"{html.escape(u.get('first_name') or '—')}): {ACW_ADMIN.get(code, code)}")
+            log.info("account watch: %s %s", acc["login"], code)
+            return 1
+        if not code and told:   # проблема ушла
+            await self.db.set_kv(f"acw:{aid}", "")
+            text = t(lang, "at_acc_prefix", login=acc["login"]) + t(lang, "at_w_ok")
+            await self._send(uid, lambda: self.bot.send_message(uid, text))
+            return 1
+        return 0
+
+    async def _watch_drawdown(self, acc: dict, info: dict) -> int:
+        """Средства обычного счёта ниже максимума на AUTOTRADE_PAUSE_DD % — пауза автоторговли и вопрос подписчику."""
+        if config.autotrade_pause_dd <= 0 or acc.get("prop_plan") or self.autotrader.price_only(acc):
+            return 0
+        equity = float(info.get("equity") or 0)
+        if equity <= 0:
+            return 0
+        aid, uid = acc["id"], acc["user_id"]
+        key = f"acw_peak:{aid}"
+        if await self.db.get_kv(f"acw_dd:{aid}"):   # счёт снова включён после паузы — считаем от нынешних средств
+            await self.db.set_kv(f"acw_dd:{aid}", "")
+            await self.db.set_kv(key, f"{equity:.2f}")
+            return 0
+        peak = max(float(await self.db.get_kv(key) or 0), equity)
+        await self.db.set_kv(key, f"{peak:.2f}")
+        dd = (1 - equity / peak) * 100
+        if dd < config.autotrade_pause_dd:
+            return 0
+        await self.db.set_trade_enabled(aid, False)
+        await self.db.set_kv(f"acw_dd:{aid}", "1")
+        lang = await self.lang_of(uid)
+        cur = info.get("currency") or ""
+        text = t(lang, "at_acc_prefix", login=acc["login"]) + t(
+            lang, "at_dd_pause", dd=f"{dd:.1f}", peak=f"{peak:,.2f} {cur}".strip(), equity=f"{equity:,.2f} {cur}".strip())
+        kb = InlineKeyboardMarkup(inline_keyboard=[[_btn(t(lang, "at_btn_dd_resume"), f"acw:go:{aid}")],
+                                                   [_btn(t(lang, "at_btn_dd_keep"), f"acw:keep:{aid}")]])
+        await self._send(uid, lambda: self.bot.send_message(uid, text, reply_markup=kb))
+        await self.notify_admins(f"⏸ Пауза автоторговли: счёт {html.escape(str(acc['login']))} (id {uid}) "
+                                 f"просел на {dd:.1f} % от максимума ({peak:.2f} → {equity:.2f}).")
+        log.info("drawdown pause: %s dd %.1f%%", acc["login"], dd)
+        return 1
+
+    async def dd_resume(self, uid: int, aid: int) -> bool:
+        """Подписчик решил продолжить после паузы: включаем счёт, максимум — от нынешних средств."""
+        acc = await self.db.get_account(aid)
+        if not acc or acc["user_id"] != uid:
+            return False
+        await self.db.set_trade_enabled(aid, True)
+        await self.db.set_kv(f"acw_dd:{aid}", "1")   # следующая проверка возьмёт нынешние средства за максимум
+        return True
+
+    async def account_watch_loop(self) -> None:
+        if not self.autotrader or config.account_check_min <= 0:
+            return
+        await asyncio.sleep(300)
+        while True:
+            try:
+                await self.account_watch()
+            except Exception:  # noqa: BLE001
+                log.exception("account watch")
+            await asyncio.sleep(config.account_check_min * 60)
+
     async def prop_loop(self) -> None:
         """Каждые 20 с: средства проп-счетов против лимитов FundedNext, торговые дни, прохождение этапа."""
         if not self.autotrader:
@@ -3478,6 +3604,26 @@ class App:
             else:
                 await c.answer()
 
+        @r.callback_query(F.data.startswith("acw:"))
+        async def acw_cb(c: CallbackQuery):
+            uid, lang, parts = c.from_user.id, await self.lang_of(c.from_user.id), c.data.split(":")
+            if len(parts) < 3 or not parts[2].isdigit():
+                await c.answer()
+                return
+            if parts[1] == "go" and await self.dd_resume(uid, int(parts[2])):
+                await c.answer()
+                await c.message.answer(t(lang, "at_dd_resumed"))
+            elif parts[1] == "keep":
+                await c.answer()
+                await c.message.answer(t(lang, "at_dd_kept"))
+            else:
+                await c.answer()
+                return
+            try:
+                await c.message.edit_reply_markup(reply_markup=None)
+            except Exception:  # noqa: BLE001
+                pass
+
         @r.message(Command("refpays"))
         async def refpays_cmd(m: Message):
             """Админ: последние заявки партнёров на выплату."""
@@ -4357,6 +4503,7 @@ class App:
             asyncio.create_task(self.prop_loop()),
             asyncio.create_task(self.live_card_loop()),
             asyncio.create_task(self.reconcile_loop()),
+            asyncio.create_task(self.account_watch_loop()),
             asyncio.create_task(self.release_offer_on_start()),
             asyncio.create_task(self.video_check_loop()),
             asyncio.create_task(self.price_alert_loop()),
