@@ -6,7 +6,8 @@ from __future__ import annotations
 import base64
 import html
 import logging
-import os
+
+from . import ai_status
 
 log = logging.getLogger(__name__)
 
@@ -36,7 +37,7 @@ MEDIA = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 
 
 def available() -> bool:
-    return bool(os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN"))
+    return ai_status.usable()
 
 
 def media_type(data: bytes) -> str:
@@ -73,8 +74,10 @@ def _reason(e: Exception) -> str:
 
 async def analyze(image: bytes, language: str, market: str, model: str, caption: str = "") -> str:
     """Текст разбора (уже экранирован для HTML). Ошибка — ChartVisionError с причиной."""
-    if not available():
+    if not ai_status.has_key():
         raise ChartVisionError("нет ANTHROPIC_API_KEY в .env")
+    if not ai_status.enabled():
+        raise ChartVisionError("ИИ выключен: на счёте Claude закончились деньги")
     import anthropic
 
     content: list[dict] = [
@@ -94,9 +97,11 @@ async def analyze(image: bytes, language: str, market: str, model: str, caption:
             log.warning("chart vision: beta request failed (%s), retrying plain", _reason(e))
             resp = await client.messages.create(**kw)
     except Exception as e:  # noqa: BLE001
+        ai_status.note_error(e)
         reason = _reason(e)
         log.warning("chart vision failed: %s", reason)
         raise ChartVisionError(reason) from e
+    ai_status.note_ok()
     if resp.stop_reason == "refusal":
         raise ChartVisionError("Claude отказался разбирать эту картинку")
     text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text").strip()
