@@ -117,6 +117,10 @@ class CapitalStates(StatesGroup):
     waiting = State()
 
 
+class ReviewStates(StatesGroup):
+    text = State()   # ждём пару слов к оценке
+
+
 class AlertStates(StatesGroup):
     waiting = State()   # ждём цену для оповещения
 
@@ -705,10 +709,12 @@ class App:
         if not tg.token:
             await self.db.set_kv("site_token", await tg.create_account("XAUUSD Gold", link))
         rows = await self.db.last_signals(5000)
+        reviews = await self.db.published_reviews(8)
         urls, new = {}, []
         for lang in site.LANGS:
             path = await self.db.get_kv(f"site_path:{lang}") or None
-            res = await tg.save(path, site.L[lang]["title"], site.content(rows, lang, bot), "XAUUSD Gold", link)
+            res = await tg.save(path, site.L[lang]["title"], site.content(rows, lang, bot, reviews=reviews),
+                                "XAUUSD Gold", link)
             if not path:
                 await self.db.set_kv(f"site_path:{lang}", res["path"])
                 new.append(f"{lang}: {res['url']}")
@@ -779,6 +785,106 @@ class App:
         text = t(lang, "ref_friend_paid") + "\n\n" + await self.ref_grant(ref, config.ref_paid_days)
         log.info("referral: %s paid auto trading, %s gets %s days", friend, ref, config.ref_paid_days)
         await self._send(ref, lambda: self.bot.send_message(ref, text))
+
+    # ── отзывы подписчиков ───────────────────────────────────────────────────
+    @staticmethod
+    def stars(n: int) -> str:
+        return "⭐" * max(0, min(5, int(n)))
+
+    async def reviews_text(self, lang: str, n: int = 10) -> str:
+        rows = await self.db.published_reviews(n)
+        if not rows:
+            return t(lang, "rv_none")
+        total, avg = await self.db.review_stats()
+        lines = [t(lang, "rv_head", avg=f"{avg:.1f}", n=total)]
+        for r in rows:
+            lines.append(f"\n{self.stars(r['stars'])} «{html.escape(r['text'] or '')}»\n— "
+                         f"{html.escape((r.get('first_name') or t(lang, 'trader'))[:20])}")
+        return "\n".join(lines)
+
+    async def review_done(self, uid: int, rid: int, text: str) -> None:
+        """Подписчик оценил (и, может быть, написал пару слов): админу — на одобрение или как замечание."""
+        rv = await self.db.get_review(rid)
+        if not rv or rv["user_id"] != uid or rv["status"] != "new":
+            return
+        u = await self.db.get_user(uid) or {}
+        who = html.escape(u.get("first_name") or "—") + (f" (@{html.escape(u['username'])})" if u.get("username") else "")
+        stars = self.stars(rv["stars"])
+        if rv["stars"] >= 4 and text:
+            await self.db.update_review(rid, text=text, status="wait")
+            kb = InlineKeyboardMarkup(inline_keyboard=[[_btn("✅ Опубликовать", f"rv:pub:{rid}"),
+                                                        _btn("❌ Не публиковать", f"rv:hide:{rid}")]])
+            await self.notify_admins(f"💬 <b>Новый отзыв #{rid}</b> от {who} (id {uid})\n{stars}\n«{html.escape(text)}»\n\n"
+                                     "Опубликовать? Его увидят в /reviews, на сайте с результатами и в канале "
+                                     "(только имя).", reply_markup=kb)
+        else:
+            await self.db.update_review(rid, text=text, status="private")
+            if text or rv["stars"] <= 3:
+                await self.notify_admins(f"💬 Оценка {stars} от {who} (id {uid})"
+                                         + (f"\n«{html.escape(text)}»" if text else "") + "\n(не для публикации)")
+
+    async def review_decide(self, rid: int, publish: bool) -> str:
+        rv = await self.db.get_review(rid)
+        if not rv or rv["status"] != "wait":
+            return f"Отзыв #{rid} уже обработан"
+        await self.db.update_review(rid, status="published" if publish else "hidden")
+        if not publish:
+            return f"❌ Отзыв #{rid} не публикуем"
+        uid = rv["user_id"]
+        lang = await self.lang_of(uid)
+        await self._send(uid, lambda: self.bot.send_message(uid, t(lang, "rv_published")))
+        name = html.escape(((await self.db.get_user(uid) or {}).get("first_name") or "")[:20])
+        await self.to_channel(lambda cid, lg: self.bot.send_message(
+            cid, f"💬 {self.stars(rv['stars'])}\n«{html.escape(rv['text'] or '')}»" + (f"\n— {name}" if name else "")))
+        return f"✅ Отзыв #{rid} опубликован"
+
+    async def review_ask(self, now: pd.Timestamp | None = None) -> int:
+        """Раз в день в REVIEW_TIME, если сигналы за 7 дней в плюсе, — просим оценку. Возвращает, скольких спросили."""
+        at = parse_hhmm(config.review_time)
+        now = now or pd.Timestamp.now(tz="UTC")
+        local = now.tz_convert(config.display_tz)
+        if at is None or config.review_batch <= 0 or local < local.normalize() + at:
+            return 0
+        key = f"rv_day:{local:%Y-%m-%d}"
+        if await self.db.get_kv(key):
+            return 0
+        await self.db.set_kv(key, "1")
+        week = await self.db.signals_between((now - pd.Timedelta(days=7)).to_pydatetime(), now.to_pydatetime())
+        pips = sum(p for p in (signal_pips(x) for x in week if not x.get("prop_only")) if p is not None)
+        if pips <= 0:
+            return 0
+        users = [u for u in await self.db.all_users() if not u.get("blocked")]
+        paying = {a["user_id"] for a in await self.db.trade_accounts()}
+        users.sort(key=lambda u: u["id"] not in paying)   # сначала те, у кого автоторговля
+        asked = 0
+        for u in users:
+            if asked >= config.review_batch:
+                break
+            joined = pd.Timestamp(u["joined_at"])
+            joined = joined.tz_localize("UTC") if joined.tzinfo is None else joined
+            if now - joined < pd.Timedelta(days=config.review_min_days):
+                continue
+            last = await self.db.get_kv(f"rv_asked:{u['id']}")
+            if last and now - pd.Timestamp(last) < pd.Timedelta(days=config.review_every_days):
+                continue
+            await self.db.set_kv(f"rv_asked:{u['id']}", now.isoformat())
+            lang = norm(u.get("lang"))
+            kb = InlineKeyboardMarkup(inline_keyboard=[
+                [_btn("⭐" * i, f"rv:s:{i}") for i in (5, 4)], [_btn("⭐" * i, f"rv:s:{i}") for i in (3, 2, 1)],
+                [_btn(t(lang, "rv_btn_later"), "rv:later")]])
+            if await self._send(u["id"], lambda uid=u["id"], lg=lang, kb=kb: self.bot.send_message(
+                    uid, t(lg, "rv_ask"), reply_markup=kb)):
+                asked += 1
+        log.info("review ask: %s users (week %+.0f pips)", asked, pips)
+        return asked
+
+    async def review_loop(self) -> None:
+        while config.review_time:
+            try:
+                await self.review_ask()
+            except Exception:  # noqa: BLE001
+                log.exception("review ask")
+            await asyncio.sleep(300)
 
     # ── деньги партнёрам: REF_COMMISSION_PCT % от каждой оплаты друга ──────────
     async def ref_commission(self, friend: int, paid_cents: int, tx: str) -> int:
@@ -3641,8 +3747,53 @@ class App:
 
         self._register_reviews()
 
+    @staticmethod
+    async def _drop_kb(c: CallbackQuery) -> None:
+        try:
+            await c.message.edit_reply_markup(reply_markup=None)
+        except Exception:  # noqa: BLE001
+            pass
+
     def _register_reviews(self) -> None:
-        """Отзывы подписчиков (ниже)."""
+        """Отзывы подписчиков: оценка ⭐, пара слов, одобрение админа, /reviews."""
+        r = self.router
+
+        @r.callback_query(F.data.startswith("rv:"))
+        async def rv_cb(c: CallbackQuery, state: FSMContext):
+            uid, lang, parts = c.from_user.id, await self.lang_of(c.from_user.id), c.data.split(":")
+            act = parts[1] if len(parts) > 1 else ""
+            arg = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
+            await c.answer()
+            if act == "s" and 1 <= arg <= 5:
+                rid = await self.db.add_review(uid, arg)
+                await state.set_state(ReviewStates.text)
+                await state.update_data(rid=rid)
+                await self._drop_kb(c)
+                await c.message.answer(t(lang, "rv_ask_text" if arg >= 4 else "rv_ask_fix"),
+                                       reply_markup=InlineKeyboardMarkup(inline_keyboard=[[_btn(t(lang, "rv_btn_skip"), f"rv:skip:{rid}")]]))
+            elif act == "later":
+                await self._drop_kb(c)
+            elif act == "skip" and arg:
+                await state.clear()
+                await self._drop_kb(c)
+                await self.review_done(uid, arg, "")
+                await c.message.answer(t(lang, "rv_thanks"))
+            elif act in ("pub", "hide") and arg and self.is_admin(uid):
+                res = await self.review_decide(arg, act == "pub")
+                await self._drop_kb(c)
+                await c.message.answer(res)
+
+        @r.message(ReviewStates.text, F.text, ~F.text.startswith("/"), ~F.text.in_(MENU_TEXTS))
+        async def rv_text(m: Message, state: FSMContext):
+            rid = (await state.get_data()).get("rid")
+            await state.clear()
+            if rid:
+                await self.review_done(m.from_user.id, int(rid), m.text.strip()[:500])
+            await m.answer(t(await self.lang_of(m.from_user.id), "rv_thanks"))
+
+        @r.message(Command("reviews"))
+        async def rv_list(m: Message):
+            await m.answer(await self.reviews_text(await self.lang_of(m.from_user.id)))
 
     def _register_autotrade(self) -> None:
         r = self.router
@@ -4538,6 +4689,7 @@ class App:
             asyncio.create_task(self.video_check_loop()),
             asyncio.create_task(self.price_alert_loop()),
             asyncio.create_task(self.contest_loop()),
+            asyncio.create_task(self.review_loop()),
             asyncio.create_task(self.site_loop()),
         ]
         if self.webapp:

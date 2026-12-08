@@ -84,7 +84,11 @@ def _stat(items) -> dict:
             "pips": f"{'+' if pips >= 0 else '−'}{abs(pips):,.0f}".replace(",", " ")}
 
 
-def content(rows: list[dict], lang: str, bot: str, now: datetime | None = None) -> list:
+REV_TITLE = {"ru": "Отзывы подписчиков", "en": "What subscribers say", "uz": "Obunachilar fikri"}
+
+
+def content(rows: list[dict], lang: str, bot: str, now: datetime | None = None,
+            reviews: list[dict] | None = None) -> list:
     """Тело страницы в формате узлов Telegraph."""
     T = L.get(lang) or L["en"]
     now = now or datetime.now(timezone.utc)
@@ -113,6 +117,11 @@ def content(rows: list[dict], lang: str, bot: str, now: datetime | None = None) 
             pv = f"{'+' if (v or 0) >= 0 else '−'}{abs(v or 0):,.0f}".replace(",", " ")
             rows_.append({"tag": "li", "children": [f"{ts:%d.%m %H:%M} · {side} {r['entry']:.2f} → {res} · {pv} pips"]})
         nodes += [{"tag": "h3", "children": [T["last"]]}, {"tag": "ul", "children": rows_}]
+    if reviews:   # одобренные админом отзывы: оценка, текст, имя
+        nodes += [{"tag": "h3", "children": [REV_TITLE.get(lang, REV_TITLE["en"])]},
+                  {"tag": "ul", "children": [{"tag": "li", "children": [
+                      f"{'⭐' * int(r['stars'])} «{r.get('text') or ''}» — {(r.get('first_name') or 'Trader')[:20]}"]}
+                      for r in reviews]}]
     nodes += [{"tag": "h3", "children": [T["how"]]}, {"tag": "p", "children": [T["how_t"]]},
               {"tag": "h3", "children": [T["feat"]]},
               {"tag": "ul", "children": [{"tag": "li", "children": [f]} for f in T["f"]]},

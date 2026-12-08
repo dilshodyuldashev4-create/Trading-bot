@@ -285,6 +285,13 @@ class Config:
     # деньги партнёрам: с каждой оплаты автоторговли приглашённого друга пригласившему REF_COMMISSION_PCT % в USDT
     # (0 — выкл.). Вывести можно от REF_PAYOUT_MIN USDT; каждую выплату подтверждает админ, бот платит через @xRocket
     # (нужен XROCKET_TOKEN и USDT на балансе приложения xRocket) или админ платит сам и жмёт «Выплачено».
+    # отзывы: в REVIEW_TIME (местное время), если сигналы за 7 дней в плюсе, бот просит оценить его до REVIEW_BATCH
+    # подписчиков в день — кто с ботом не меньше REVIEW_MIN_DAYS дней и кого не спрашивали REVIEW_EVERY_DAYS дней.
+    # 4–5 ⭐ — просим пару слов; админ одобряет, отзыв попадает в /reviews, на сайт с результатами и в канал. Пусто — выкл.
+    review_time: str = os.getenv("REVIEW_TIME", "19:00")
+    review_batch: int = int(os.getenv("REVIEW_BATCH", "40"))
+    review_min_days: int = int(os.getenv("REVIEW_MIN_DAYS", "7"))
+    review_every_days: int = int(os.getenv("REVIEW_EVERY_DAYS", "60"))
     ref_commission_pct: float = float(os.getenv("REF_COMMISSION_PCT", "20"))
     ref_payout_min: float = float(os.getenv("REF_PAYOUT_MIN", "10"))
     # защита обычного счёта от плохих дней (reports/day_guard_research.md), день — по времени сервера (PROP_DAY_TZ):
