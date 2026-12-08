@@ -32,6 +32,7 @@ from urllib.parse import urlencode
 from . import ai_status, changelog, chart_vision, econ_calendar, news_alerts
 from . import price_alerts as pa
 from . import site
+from . import funnel
 from . import usdt
 from . import cryptobot as cb
 from . import xrocket as xr
@@ -90,7 +91,8 @@ ADMIN_KB = InlineKeyboardMarkup(inline_keyboard=[
      InlineKeyboardButton(text="📣 Рассылка", callback_data="adm:broadcast")],
     [InlineKeyboardButton(text="👥 Подписчики (CSV)", callback_data="adm:export"),
      InlineKeyboardButton(text="🧾 Последние сигналы", callback_data="adm:signals")],
-    [InlineKeyboardButton(text="📢 Telegram-канал", callback_data="adm:channel")],
+    [InlineKeyboardButton(text="📢 Telegram-канал", callback_data="adm:channel"),
+     InlineKeyboardButton(text="🏷 Реклама и воронка", callback_data="adm:ads")],
     [InlineKeyboardButton(text="🧰 Команды админа", callback_data="adm:granthelp")],
     [InlineKeyboardButton(text="🆕 Обновление: отправить всем", callback_data="adm:release")],
 ])
@@ -726,6 +728,78 @@ class App:
             except Exception:  # noqa: BLE001
                 log.exception("contest award")
             await asyncio.sleep(3600)
+
+    # ── реклама: метки в ссылках, воронка и напоминания застрявшим (goldbot/funnel.py) ─────────
+    async def ad_sources(self) -> list[str]:
+        raw = await self.db.get_kv("ad_sources")
+        return json.loads(raw) if raw else []
+
+    async def ad_link(self, src: str) -> str:
+        name = await self.bot_username()
+        return f"https://t.me/{name}?start={src}" if name else f"?start={src}"
+
+    async def ads_new(self, src: str) -> str:
+        """Админ создаёт рекламную ссылку с меткой (её можно и просто придумать — /start всё равно запомнит)."""
+        src = funnel.parse_source(src) or ""
+        if not src:
+            return ("Формат: <code>/ads new tgads1</code>\nМетка — латинские буквы, цифры, _ и -, до 64 символов, "
+                    "не начинается с ref_. Для каждого объявления своя метка.")
+        srcs = await self.ad_sources()
+        if src not in srcs:
+            srcs.append(src)
+            await self.db.set_kv("ad_sources", json.dumps(srcs))
+        link = await self.ad_link(src)
+        return (f"🏷 Ссылка для рекламы с меткой <b>{html.escape(src)}</b>:\n<code>{html.escape(link)}</code>\n\n"
+                "Вставьте её в объявление Telegram Ads. Кто пришёл, подключил счёт и оплатил — смотрите в /ads")
+
+    async def ads_report(self, days: int | None) -> str:
+        since = now() - timedelta(days=days) if days else None
+        rows = await self.db.funnel_report(since, exclude=frozenset(config.admin_ids))
+        links = {s: await self.ad_link(s) for s in await self.ad_sources()}
+        return funnel.report(rows, links, f"за {days} дн." if days else "за всё время")
+
+    async def funnel_remind(self, at: datetime | None = None) -> int:
+        """Напоминания тем, кто застрял: не подключил счёт (через 1 и 3 дня) или бросил оплату (через 2 ч и сутки).
+        Только тем, кто пришёл / открыл оплату после включения напоминаний; каждое — один раз."""
+        if not self.autotrader or await self.db.get_kv("funnel_remind_off") == "1":
+            return 0
+        at = at or now()
+        since_raw = await self.db.get_kv("funnel_since")
+        if not since_raw:   # первый запуск: старых подписчиков не трогаем
+            await self.db.set_kv("funnel_since", at.isoformat())
+            return 0
+        since = datetime.fromisoformat(since_raw)
+        sent = 0
+        for kind, plan, find in (("connect", funnel.REMIND_CONNECT, self.db.remind_connect_candidates),
+                                 ("pay", funnel.REMIND_PAY, self.db.remind_pay_candidates)):
+            for i, (step, after_h, max_h) in enumerate(plan):
+                for u in await find(max(since, at - timedelta(hours=max_h)), at - timedelta(hours=after_h), step):
+                    uid = u["id"]
+                    if self.is_admin(uid):
+                        continue
+                    steps = await self.db.funnel_steps(uid)
+                    if i and (plan[0][0] not in steps or datetime.fromisoformat(steps[plan[0][0]])
+                              > at - timedelta(hours=funnel.REMIND_GAP_H)):
+                        continue   # второе — только после первого и не сразу за ним
+                    if not await self.db.funnel_mark(uid, step):
+                        continue
+                    lang = norm(u.get("lang"))
+                    key = "fn_pay" if kind == "pay" else f"fn_connect{i + 1}"
+                    kb = InlineKeyboardMarkup(inline_keyboard=[[_btn(t(lang, "btn_connect"), "at:yes")]])
+                    if await self._send(uid, lambda uid=uid, lang=lang, key=key, kb=kb:
+                                        self.bot.send_message(uid, t(lang, key), reply_markup=kb)):
+                        sent += 1
+        if sent:
+            log.info("funnel reminders sent: %s", sent)
+        return sent
+
+    async def funnel_remind_loop(self, every: float = 600) -> None:
+        while True:
+            try:
+                await self.funnel_remind()
+            except Exception:  # noqa: BLE001
+                log.exception("funnel reminders failed")
+            await asyncio.sleep(every)
 
     async def ref_grant(self, uid: int, days: int) -> str:
         """Бесплатные дни автоторговли пригласившему: есть подключённые счета — продлеваем их,
@@ -1466,6 +1540,8 @@ class App:
 
     async def usdt_new_order(self, chat_id: int, uid: int, lang: str, aid: int | None) -> None:
         """Заявка на оплату USDT: уникальная сумма на USDT_ORDER_MIN минут (та же заявка, если уже открыта)."""
+        if aid is None:   # оплата подключения нового счёта — шаг воронки «открыл оплату»
+            await self.db.funnel_mark(uid, "pay_open")
         pending = await self.db.usdt_pending()
         for o in pending:
             if o["user_id"] == uid and o["account_id"] == aid:
@@ -1611,6 +1687,7 @@ class App:
     async def ask_payment(self, chat_id: int, uid: int, lang: str, intent: str) -> None:
         """Счёт на оплату нового счёта; после оплаты продолжим intent: real — обычный счёт, prop — FundedNext."""
         await self.db.set_kv(f"pay_intent:{uid}", intent)
+        await self.db.funnel_mark(uid, "pay_open")
         await self.bot.send_message(chat_id, t(lang, "at_pay") + t(lang, "at_pay_each") + "\n\n" + self.price_line(lang))
         await self.send_auto_invoice(chat_id, lang)
 
@@ -2501,6 +2578,9 @@ class App:
             arg = (command.args if command else "") or ""
             if new and arg.startswith("ref_") and arg[4:].isdigit():   # пришёл по приглашению друга
                 await self.db.set_referrer(m.from_user.id, int(arg[4:]))
+            src = funnel.parse_source(arg)
+            if new and src:   # пришёл по рекламной ссылке ?start=<метка> — для отчёта /ads
+                await self.db.set_source(m.from_user.id, src)
             u = await self.db.get_user(m.from_user.id)
             if not u.get("lang"):  # сначала просим выбрать язык
                 await state.update_data(new_user=new)
@@ -2832,6 +2912,8 @@ class App:
                     f"SL: {s['sl']}, в плюсе: {wr}\n"
                     f"🌐 Языки: {langs or '—'}{auto}\n"
                     f"🎁 Пришли по приглашению друзей: {await self.db.referred_total()} (топ: /refs)")
+            elif action == "ads":
+                await c.message.answer(await self.ads_report(None), disable_web_page_preview=True)
             elif action == "release":
                 rel = changelog.latest()
                 if not rel:
@@ -2865,6 +2947,7 @@ class App:
                                        "/grantauto &lt;user_id&gt; &lt;дней&gt; — выдать автоторговлю без оплаты\n"
                                        "/usdt — заявки на оплату USDT, /usdtok &lt;номер&gt; — подтвердить вручную\n"
                                        "/refs — кто больше всех пригласил друзей\n"
+                                       "/ads — реклама и воронка, /ads 7 — за 7 дней, /ads new &lt;метка&gt; — новая ссылка\n"
                                        "/exportdb — свежая копия базы файлом\n"
                                        "/aibrain — ИИ-мозг: что ИИ взял бы и что пропустил бы (теневой режим)\n"
                                        "/feed — откуда сейчас берутся цены (брокер или запасной источник)\n"
@@ -3164,6 +3247,18 @@ class App:
             lang = await self.lang_of(m.from_user.id)
             text = await self.contest_text(m.from_user.id, lang)
             await m.answer(text.strip() or t(lang, "contest_off"))
+
+        @r.message(Command("ads"))
+        async def ads_cmd(m: Message, command: CommandObject):
+            """Админ: рекламные ссылки с метками и воронка по каждой."""
+            if not self.is_admin(m.from_user.id):
+                return
+            args = (command.args or "").split()
+            if args and args[0].lower() in ("new", "add"):
+                await m.answer(await self.ads_new(args[1] if len(args) > 1 else ""), disable_web_page_preview=True)
+                return
+            days = int(args[0]) if args and args[0].isdigit() and int(args[0]) > 0 else None
+            await m.answer(await self.ads_report(days), disable_web_page_preview=True)
 
         @r.message(Command("refs"))
         async def refs_cmd(m: Message):
@@ -4236,6 +4331,7 @@ class App:
             asyncio.create_task(self.contest_loop()),
             asyncio.create_task(self.site_loop()),
             asyncio.create_task(self.ai_status_loop()),
+            asyncio.create_task(self.funnel_remind_loop()),
         ]
         if self.webapp:
             tasks.append(asyncio.create_task(self.webapp.loop()))
