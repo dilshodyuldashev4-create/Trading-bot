@@ -73,7 +73,7 @@ class PureTests(unittest.TestCase):
 class FlowTests(unittest.TestCase):
     def setUp(self):
         cfg = dataclasses.replace(config, usdt_wallet=WALLET, usdt_price=100.0, usdt_days=30, admin_ids={999},
-                                  cryptobot_token="", xrocket_token="tok")
+                                  cryptobot_token="", xrocket_token="tok", usdt_plans="1:0")
         self.p = mock.patch.object(botmod, "config", cfg)
         self.p.start()
 

@@ -74,6 +74,24 @@ class AlertHandler(logging.Handler):
         return self.net_at is not None and now - self.net_at < quiet
 
 
+def ping_url(base: str, ok: bool) -> str:
+    """Адрес отметки внешнего сторожа: всё хорошо — сама ссылка, беда — ссылка + /fail (healthchecks.io)."""
+    base = base.strip().rstrip("/")
+    return base if ok else base + "/fail"
+
+
+async def ping(base: str, ok: bool, reason: str = "", timeout: float = 15) -> bool:
+    """Отметка у внешнего сторожа. True — сервис её принял."""
+    import aiohttp
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as s:
+            async with s.post(ping_url(base, ok), data=reason.encode()[:10_000]) as r:
+                return 200 <= r.status < 300
+    except Exception as e:  # noqa: BLE001
+        log.warning("healthcheck ping: %s", e)
+        return False
+
+
 def market_stalled(idle: float, interval: float, stage: str, stage_for: float, send_grace: float = 1200) -> bool:
     """Проверка рынка давно не заканчивалась. Рассылка сигнала многим подписчикам идёт минутами —
     это не сбой, пока она не тянется дольше send_grace секунд."""

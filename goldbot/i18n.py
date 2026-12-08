@@ -2105,6 +2105,13 @@ XR_TEXTS["uz"].update({
 for _lang, _texts in XR_TEXTS.items():
     TEXTS[_lang].update(_texts)
 
+# тексты новых функций (goldbot/texts_more.py); отзывы переведены на все языки
+from .texts_more import MORE as _MORE, REVIEW_TEXTS as _RVT  # noqa: E402
+for _lang, _texts in _MORE.items():
+    TEXTS[_lang].update(_texts)
+for _lang, _texts in _RVT.items():
+    (TEXTS[_lang] if _lang in TEXTS else LOCALES[_lang].TEXTS).update(_texts)
+
 # новые языки: свой перевод поверх языка-запаски (ru или en), чтобы у каждого языка были все ключи
 for _code, _mod in LOCALES.items():
     TEXTS[_code] = {**TEXTS[_mod.FALLBACK], **_mod.TEXTS}

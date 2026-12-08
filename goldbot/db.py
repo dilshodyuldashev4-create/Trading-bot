@@ -172,6 +172,35 @@ PROP_COLUMNS = (("prop_plan", "TEXT"), ("prop_stage", "TEXT"), ("prop_size", "RE
                 ("prop_worst_day", "REAL"))
 
 
+# деньги партнёрам (процент от оплат приглашённых друзей) и отзывы подписчиков
+SCHEMA_MORE = """
+CREATE TABLE IF NOT EXISTS ref_earnings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ref_id INTEGER NOT NULL,
+    friend_id INTEGER NOT NULL,
+    tx TEXT NOT NULL UNIQUE,
+    cents INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ref_payouts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ref_id INTEGER NOT NULL,
+    cents INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    note TEXT,
+    created_at TEXT NOT NULL,
+    done_at TEXT
+);
+CREATE TABLE IF NOT EXISTS reviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    stars INTEGER NOT NULL,
+    text TEXT,
+    status TEXT NOT NULL DEFAULT 'new',
+    created_at TEXT NOT NULL
+);
+"""
+
 # итог сделки автоторговли у брокера: заполняет AutoTrader.sync_results по истории сделок MetaApi.
 # synced: 0 — ещё не забрали, 1 — итог есть, 2 — у брокера не нашли (счёт удалён, история пустая)
 RESULT_COLUMNS = (("open_price", "REAL"), ("close_price", "REAL"), ("profit", "REAL"), ("currency", "TEXT"),
@@ -199,6 +228,7 @@ class DB:
         self.conn = await aiosqlite.connect(self.path)
         self.conn.row_factory = aiosqlite.Row
         await self.conn.executescript(SCHEMA)
+        await self.conn.executescript(SCHEMA_MORE)
         cur = await self.conn.execute("PRAGMA table_info(users)")
         cols = [r[1] for r in await cur.fetchall()]
         if "lang" not in cols:  # старая база — добавляем колонки
@@ -414,6 +444,92 @@ class DB:
             "INSERT INTO payments (user_id, amount, currency, charge_id, created_at) VALUES (?,?,?,?,?)",
             (uid, amount, currency, charge_id, _iso(now())))
         await self.conn.commit()
+
+    # ── деньги партнёрам: процент от оплат приглашённых друзей ─────────────────
+    async def add_ref_earning(self, ref_id: int, friend_id: int, tx: str, cents: int) -> bool:
+        """Начисление пригласившему за оплату друга (одна оплата — одно начисление). False — уже было."""
+        cur = await self.conn.execute(
+            "INSERT OR IGNORE INTO ref_earnings (ref_id, friend_id, tx, cents, created_at) VALUES (?,?,?,?,?)",
+            (ref_id, friend_id, tx, cents, _iso(now())))
+        await self.conn.commit()
+        return cur.rowcount > 0
+
+    async def ref_balance(self, ref_id: int) -> int:
+        """Сколько центов можно вывести: начислено минус выплаченное и ожидающее выплаты."""
+        cur = await self.conn.execute(
+            "SELECT COALESCE((SELECT SUM(cents) FROM ref_earnings WHERE ref_id=?), 0) - "
+            "COALESCE((SELECT SUM(cents) FROM ref_payouts WHERE ref_id=? AND status IN ('pending','paid')), 0)",
+            (ref_id, ref_id))
+        return int((await cur.fetchone())[0] or 0)
+
+    async def ref_earned(self, ref_id: int) -> tuple[int, int]:
+        """(всего начислено, всего выплачено) в центах."""
+        cur = await self.conn.execute(
+            "SELECT COALESCE((SELECT SUM(cents) FROM ref_earnings WHERE ref_id=?), 0), "
+            "COALESCE((SELECT SUM(cents) FROM ref_payouts WHERE ref_id=? AND status='paid'), 0)", (ref_id, ref_id))
+        a, b = await cur.fetchone()
+        return int(a or 0), int(b or 0)
+
+    async def add_ref_payout(self, ref_id: int, cents: int) -> int | None:
+        """Заявка на выплату. None — уже есть ожидающая."""
+        cur = await self.conn.execute("SELECT 1 FROM ref_payouts WHERE ref_id=? AND status='pending'", (ref_id,))
+        if await cur.fetchone():
+            return None
+        cur = await self.conn.execute("INSERT INTO ref_payouts (ref_id, cents, created_at) VALUES (?,?,?)",
+                                      (ref_id, cents, _iso(now())))
+        await self.conn.commit()
+        return cur.lastrowid
+
+    async def get_ref_payout(self, pid: int) -> dict | None:
+        cur = await self.conn.execute("SELECT * FROM ref_payouts WHERE id=?", (pid,))
+        r = await cur.fetchone()
+        return dict(r) if r else None
+
+    async def finish_ref_payout(self, pid: int, status: str, note: str = "") -> bool:
+        """pending → paid / rejected. False — заявка уже не ожидает."""
+        cur = await self.conn.execute(
+            "UPDATE ref_payouts SET status=?, note=?, done_at=? WHERE id=? AND status='pending'",
+            (status, note, _iso(now()), pid))
+        await self.conn.commit()
+        return cur.rowcount > 0
+
+    async def ref_payouts(self, status: str | None = None, n: int = 20) -> list[dict]:
+        q, args = "SELECT * FROM ref_payouts", ()
+        if status:
+            q, args = q + " WHERE status=?", (status,)
+        cur = await self.conn.execute(q + " ORDER BY id DESC LIMIT ?", (*args, n))
+        return [dict(r) for r in await cur.fetchall()]
+
+    # ── отзывы подписчиков ──────────────────────────────────────────────────
+    async def add_review(self, uid: int, stars: int, text: str = "") -> int:
+        cur = await self.conn.execute("INSERT INTO reviews (user_id, stars, text, created_at) VALUES (?,?,?,?)",
+                                      (uid, stars, text, _iso(now())))
+        await self.conn.commit()
+        return cur.lastrowid
+
+    async def get_review(self, rid: int) -> dict | None:
+        cur = await self.conn.execute("SELECT * FROM reviews WHERE id=?", (rid,))
+        r = await cur.fetchone()
+        return dict(r) if r else None
+
+    async def update_review(self, rid: int, **fields) -> None:
+        keys = [k for k in fields if k in ("stars", "text", "status")]
+        if keys:
+            await self.conn.execute(f"UPDATE reviews SET {', '.join(f'{k}=?' for k in keys)} WHERE id=?",
+                                    (*(fields[k] for k in keys), rid))
+            await self.conn.commit()
+
+    async def published_reviews(self, n: int = 10) -> list[dict]:
+        cur = await self.conn.execute(
+            "SELECT r.*, u.first_name FROM reviews r LEFT JOIN users u ON u.id=r.user_id "
+            "WHERE r.status='published' ORDER BY r.id DESC LIMIT ?", (n,))
+        return [dict(r) for r in await cur.fetchall()]
+
+    async def review_stats(self) -> tuple[int, float]:
+        """(сколько оценок, средняя оценка) по всем отзывам."""
+        cur = await self.conn.execute("SELECT COUNT(*), AVG(stars) FROM reviews")
+        n, avg = await cur.fetchone()
+        return int(n or 0), float(avg or 0)
 
     # ── сигналы ─────────────────────────────────────────────────────────────
     async def add_signal(self, strategy: str, direction: int, entry: float, sl: float, tp: float,

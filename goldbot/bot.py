@@ -54,8 +54,14 @@ from .ai_brain import AIBrain, report as ai_brain_report
 from .news import NewsService
 from .results import WIN, move_pips, part_pips, signal_pips, signal_r, tp1_move_pips
 from .health import TG_FILE_LIMIT, AlertHandler, Watch, backup_db, export_db, market_stalled, stall_reason
+from . import health
 
 log = logging.getLogger(__name__)
+
+
+def fmt_cents(cents: int) -> str:
+    """1234 → «12.34», 1200 → «12»."""
+    return f"{cents / 100:.2f}".rstrip("0").rstrip(".")
 
 
 def chart_on() -> bool:
@@ -73,6 +79,11 @@ def menu(lang: str) -> ReplyKeyboardMarkup:
         *([[b("btn_auto"), b("btn_fundednext")]] if config.metaapi_token else []),
     ])
 
+
+# проверка счетов — что пишем админу
+ACW_ADMIN = {"gone": "❌ счёта нет в MetaApi (удалён)", "undeployed": "❌ выключен в MetaApi",
+             "broker": "❌ нет связи с брокером (сменили пароль или демо истёк)", "trade_off": "⛔️ торговля запрещена",
+             "margin": "⚠️ свободной маржи меньше 10 % средств"}
 
 # прежние подписи кнопки приложения: могли остаться в клавиатуре у подписчиков — нажатие тоже открывает приложение
 APP_OLD_TEXTS = frozenset({"🟡 Приложение", "🟡 App", "🟡 Ilova"})
@@ -111,6 +122,10 @@ class AdminStates(StatesGroup):
 
 class CapitalStates(StatesGroup):
     waiting = State()
+
+
+class ReviewStates(StatesGroup):
+    text = State()   # ждём пару слов к оценке
 
 
 class AlertStates(StatesGroup):
@@ -653,10 +668,15 @@ class App:
         bonus = await self.db.bonus_days(uid)
         if bonus:
             text += t(lang, "ref_bonus", days=bonus)
+        text += await self.refm_text(uid, lang)
         text += await self.contest_text(uid, lang)
         btn = await self.share_button(uid, lang, t(lang, "ref_share_text"), "btn_invite_share")
+        rows = [[btn]] if btn else []
+        pay = self.refm_kb(lang, await self.db.ref_balance(uid))
+        if pay:
+            rows += pay.inline_keyboard
         await self.bot.send_message(chat_id, text, disable_web_page_preview=True,
-                                    reply_markup=InlineKeyboardMarkup(inline_keyboard=[[btn]]) if btn else None)
+                                    reply_markup=InlineKeyboardMarkup(inline_keyboard=rows) if rows else None)
 
     # ── конкурс приглашений месяца ───────────────────────────────────────────
     @staticmethod
@@ -733,10 +753,12 @@ class App:
         if not tg.token:
             await self.db.set_kv("site_token", await tg.create_account("XAUUSD Gold", link))
         rows = await self.db.last_signals(5000)
+        reviews = await self.db.published_reviews(8)
         urls, new = {}, []
         for lang in site.LANGS:
             path = await self.db.get_kv(f"site_path:{lang}") or None
-            res = await tg.save(path, site.L[lang]["title"], site.content(rows, lang, bot), "XAUUSD Gold", link)
+            res = await tg.save(path, site.L[lang]["title"], site.content(rows, lang, bot, reviews=reviews),
+                                "XAUUSD Gold", link)
             if not path:
                 await self.db.set_kv(f"site_path:{lang}", res["path"])
                 new.append(f"{lang}: {res['url']}")
@@ -879,6 +901,199 @@ class App:
         text = t(lang, "ref_friend_paid") + "\n\n" + await self.ref_grant(ref, config.ref_paid_days)
         log.info("referral: %s paid auto trading, %s gets %s days", friend, ref, config.ref_paid_days)
         await self._send(ref, lambda: self.bot.send_message(ref, text))
+
+    # ── отзывы подписчиков ───────────────────────────────────────────────────
+    @staticmethod
+    def stars(n: int) -> str:
+        return "⭐" * max(0, min(5, int(n)))
+
+    async def reviews_text(self, lang: str, n: int = 10) -> str:
+        rows = await self.db.published_reviews(n)
+        if not rows:
+            return t(lang, "rv_none")
+        total, avg = await self.db.review_stats()
+        lines = [t(lang, "rv_head", avg=f"{avg:.1f}", n=total)]
+        for r in rows:
+            lines.append(f"\n{self.stars(r['stars'])} «{html.escape(r['text'] or '')}»\n— "
+                         f"{html.escape((r.get('first_name') or t(lang, 'trader'))[:20])}")
+        return "\n".join(lines)
+
+    async def review_done(self, uid: int, rid: int, text: str) -> None:
+        """Подписчик оценил (и, может быть, написал пару слов): админу — на одобрение или как замечание."""
+        rv = await self.db.get_review(rid)
+        if not rv or rv["user_id"] != uid or rv["status"] != "new":
+            return
+        u = await self.db.get_user(uid) or {}
+        who = html.escape(u.get("first_name") or "—") + (f" (@{html.escape(u['username'])})" if u.get("username") else "")
+        stars = self.stars(rv["stars"])
+        if rv["stars"] >= 4 and text:
+            await self.db.update_review(rid, text=text, status="wait")
+            kb = InlineKeyboardMarkup(inline_keyboard=[[_btn("✅ Опубликовать", f"rv:pub:{rid}"),
+                                                        _btn("❌ Не публиковать", f"rv:hide:{rid}")]])
+            await self.notify_admins(f"💬 <b>Новый отзыв #{rid}</b> от {who} (id {uid})\n{stars}\n«{html.escape(text)}»\n\n"
+                                     "Опубликовать? Его увидят в /reviews, на сайте с результатами и в канале "
+                                     "(только имя).", reply_markup=kb)
+        else:
+            await self.db.update_review(rid, text=text, status="private")
+            if text or rv["stars"] <= 3:
+                await self.notify_admins(f"💬 Оценка {stars} от {who} (id {uid})"
+                                         + (f"\n«{html.escape(text)}»" if text else "") + "\n(не для публикации)")
+
+    async def review_decide(self, rid: int, publish: bool) -> str:
+        rv = await self.db.get_review(rid)
+        if not rv or rv["status"] != "wait":
+            return f"Отзыв #{rid} уже обработан"
+        await self.db.update_review(rid, status="published" if publish else "hidden")
+        if not publish:
+            return f"❌ Отзыв #{rid} не публикуем"
+        uid = rv["user_id"]
+        lang = await self.lang_of(uid)
+        await self._send(uid, lambda: self.bot.send_message(uid, t(lang, "rv_published")))
+        name = html.escape(((await self.db.get_user(uid) or {}).get("first_name") or "")[:20])
+        await self.to_channel(lambda cid, lg: self.bot.send_message(
+            cid, f"💬 {self.stars(rv['stars'])}\n«{html.escape(rv['text'] or '')}»" + (f"\n— {name}" if name else "")))
+        return f"✅ Отзыв #{rid} опубликован"
+
+    async def review_ask(self, now: pd.Timestamp | None = None) -> int:
+        """Раз в день в REVIEW_TIME, если сигналы за 7 дней в плюсе, — просим оценку. Возвращает, скольких спросили."""
+        at = parse_hhmm(config.review_time)
+        now = now or pd.Timestamp.now(tz="UTC")
+        local = now.tz_convert(config.display_tz)
+        if at is None or config.review_batch <= 0 or local < local.normalize() + at:
+            return 0
+        key = f"rv_day:{local:%Y-%m-%d}"
+        if await self.db.get_kv(key):
+            return 0
+        await self.db.set_kv(key, "1")
+        week = await self.db.signals_between((now - pd.Timedelta(days=7)).to_pydatetime(), now.to_pydatetime())
+        pips = sum(p for p in (signal_pips(x) for x in week if not x.get("prop_only")) if p is not None)
+        if pips <= 0:
+            return 0
+        users = [u for u in await self.db.all_users() if not u.get("blocked")]
+        paying = {a["user_id"] for a in await self.db.trade_accounts()}
+        users.sort(key=lambda u: u["id"] not in paying)   # сначала те, у кого автоторговля
+        asked = 0
+        for u in users:
+            if asked >= config.review_batch:
+                break
+            joined = pd.Timestamp(u["joined_at"])
+            joined = joined.tz_localize("UTC") if joined.tzinfo is None else joined
+            if now - joined < pd.Timedelta(days=config.review_min_days):
+                continue
+            last = await self.db.get_kv(f"rv_asked:{u['id']}")
+            if last and now - pd.Timestamp(last) < pd.Timedelta(days=config.review_every_days):
+                continue
+            await self.db.set_kv(f"rv_asked:{u['id']}", now.isoformat())
+            lang = norm(u.get("lang"))
+            kb = InlineKeyboardMarkup(inline_keyboard=[
+                [_btn("⭐" * i, f"rv:s:{i}") for i in (5, 4)], [_btn("⭐" * i, f"rv:s:{i}") for i in (3, 2, 1)],
+                [_btn(t(lang, "rv_btn_later"), "rv:later")]])
+            if await self._send(u["id"], lambda uid=u["id"], lg=lang, kb=kb: self.bot.send_message(
+                    uid, t(lg, "rv_ask"), reply_markup=kb)):
+                asked += 1
+        log.info("review ask: %s users (week %+.0f pips)", asked, pips)
+        return asked
+
+    async def review_loop(self) -> None:
+        while config.review_time:
+            try:
+                await self.review_ask()
+            except Exception:  # noqa: BLE001
+                log.exception("review ask")
+            await asyncio.sleep(300)
+
+    # ── деньги партнёрам: REF_COMMISSION_PCT % от каждой оплаты друга ──────────
+    async def ref_commission(self, friend: int, paid_cents: int, tx: str) -> int:
+        """Приглашённый друг оплатил автоторговлю в USDT — пригласившему процент на баланс. Возвращает центы."""
+        if config.ref_commission_pct <= 0 or paid_cents <= 0:
+            return 0
+        ref = (await self.db.get_user(friend) or {}).get("referred_by")
+        if not ref or ref == friend:
+            return 0
+        cents = int(paid_cents * config.ref_commission_pct / 100)
+        if cents <= 0 or not await self.db.add_ref_earning(ref, friend, tx, cents):
+            return 0
+        bal = await self.db.ref_balance(ref)
+        lang = await self.lang_of(ref)
+        text = t(lang, "refm_got", amount=fmt_cents(cents), pct=f"{config.ref_commission_pct:g}", balance=fmt_cents(bal))
+        text += (t(lang, "refm_can_withdraw") if bal >= config.ref_payout_min * 100
+                 else t(lang, "refm_min", min=f"{config.ref_payout_min:g}"))
+        log.info("referral commission: %s paid, %s gets %s cents (balance %s)", friend, ref, cents, bal)
+        await self._send(ref, lambda: self.bot.send_message(ref, text, reply_markup=self.refm_kb(lang, bal)))
+        return cents
+
+    def refm_kb(self, lang: str, bal: int) -> InlineKeyboardMarkup | None:
+        if config.ref_commission_pct <= 0 or bal < config.ref_payout_min * 100:
+            return None
+        return InlineKeyboardMarkup(inline_keyboard=[[_btn(t(lang, "refm_btn", amount=fmt_cents(bal)), "refm:req")]])
+
+    async def refm_text(self, uid: int, lang: str) -> str:
+        """Блок «💸 Деньги за друзей» для экрана «Пригласить друга»."""
+        if config.ref_commission_pct <= 0:
+            return ""
+        earned, paid = await self.db.ref_earned(uid)
+        return t(lang, "refm_info", pct=f"{config.ref_commission_pct:g}", earned=fmt_cents(earned),
+                 paid=fmt_cents(paid), balance=fmt_cents(await self.db.ref_balance(uid)),
+                 min=f"{config.ref_payout_min:g}")
+
+    async def refm_request(self, uid: int, lang: str) -> str:
+        """Партнёр просит вывести баланс: заявка админам. Возвращает текст ответа партнёру."""
+        if any(p["ref_id"] == uid for p in await self.db.ref_payouts("pending", 500)):
+            return t(lang, "refm_pending")
+        bal = await self.db.ref_balance(uid)
+        if config.ref_commission_pct <= 0 or bal < config.ref_payout_min * 100:
+            return t(lang, "refm_min", min=f"{config.ref_payout_min:g}").strip()
+        pid = await self.db.add_ref_payout(uid, bal)
+        if pid is None:
+            return t(lang, "refm_pending")
+        u = await self.db.get_user(uid) or {}
+        who = html.escape(u.get("first_name") or "—") + (f" (@{html.escape(u['username'])})" if u.get("username") else "")
+        earned, paid = await self.db.ref_earned(uid)
+        text = (f"💸 <b>Заявка на выплату партнёру #{pid}</b>\n{who}, id <code>{uid}</code>\n"
+                f"Сумма: <b>{fmt_cents(bal)} USDT</b> (всего начислено {fmt_cents(earned)}, выплачено {fmt_cents(paid)})\n"
+                f"Друзей пригласил: {await self.db.ref_count(uid)}")
+        rows = []
+        if config.xrocket_token:
+            rows.append([_btn("🚀 Отправить через xRocket", f"refm:send:{pid}")])
+        rows.append([_btn("✅ Уже выплатил сам", f"refm:done:{pid}"), _btn("❌ Отклонить", f"refm:no:{pid}")])
+        kb = InlineKeyboardMarkup(inline_keyboard=rows)
+        for a in config.admin_ids:
+            await self._send(a, lambda a=a: self.bot.send_message(a, text, reply_markup=kb))
+        log.info("referral payout request #%s: %s, %s cents", pid, uid, bal)
+        return t(lang, "refm_requested", amount=fmt_cents(bal))
+
+    async def refm_finish(self, pid: int, action: str) -> str:
+        """Админ решил по заявке: send — платим через xRocket, done — уже заплатил сам, no — отклонить.
+        Возвращает текст для админа."""
+        p = await self.db.get_ref_payout(pid)
+        if not p or p["status"] != "pending":
+            return f"Заявка #{pid} уже закрыта" if p else f"Заявки #{pid} нет"
+        uid, lang = p["ref_id"], await self.lang_of(p["ref_id"])
+        amount = fmt_cents(p["cents"])
+        if action == "send":
+            if not config.xrocket_token:
+                return "XROCKET_TOKEN не задан — заплатите сами и нажмите «Уже выплатил сам»"
+            try:
+                res = await xr.XRocketPay(config.xrocket_token, config.xrocket_api_url).payout(
+                    uid, p["cents"] / 100, f"refpay-{pid}", "XAUUSD Gold: partner reward")
+            except Exception as e:  # noqa: BLE001
+                log.warning("xrocket payout #%s: %s", pid, e)
+                return (f"⚠️ xRocket не выплатил #{pid}: {html.escape(str(e))[:300]}\n\nПроверьте баланс USDT "
+                        f"в приложении xRocket или заплатите сами и нажмите «Уже выплатил сам».")
+            note = f"xrocket:{res.get('payoutId') or res.get('id') or ''}"
+            if not await self.db.finish_ref_payout(pid, "paid", note):
+                return f"Заявка #{pid} уже закрыта"
+            await self._send(uid, lambda: self.bot.send_message(uid, t(lang, "refm_paid_xr", amount=amount)))
+            return f"✅ #{pid}: {amount} USDT отправлено через xRocket"
+        if action == "done":
+            if not await self.db.finish_ref_payout(pid, "paid", "manual"):
+                return f"Заявка #{pid} уже закрыта"
+            await self._send(uid, lambda: self.bot.send_message(uid, t(lang, "refm_paid", amount=amount)))
+            return f"✅ #{pid}: отмечено выплаченным ({amount} USDT)"
+        if not await self.db.finish_ref_payout(pid, "rejected", "admin"):
+            return f"Заявка #{pid} уже закрыта"
+        await self._send(uid, lambda: self.bot.send_message(uid, t(lang, "refm_rejected", amount=amount)))
+        return f"❌ #{pid}: отклонено, {amount} USDT вернулись на баланс партнёра"
 
     async def to_channel(self, make, raise_errors: bool = False):
         """make(chat_id, lang) → корутина отправки. Ошибка канала не мешает рассылке подписчикам."""
@@ -1423,11 +1638,22 @@ class App:
             if disc:
                 offer += t(lang, "usdt_ref_discount", pct=f"{disc:g}", friends=config.ref_discount_friends,
                            full=usdt.fmt_usdt(usdt.to_units(self.usdt_price())))
-            await self.bot.send_message(
-                chat_id, offer,
-                reply_markup=InlineKeyboardMarkup(inline_keyboard=[[_btn(
-                    t(lang, "usdt_btn_onetap" if onetap else "btn_usdt"),
-                    f"usdt:acc:{acc['id']}" if acc else "usdt:new")]]))
+            cb_base = f"usdt:acc:{acc['id']}" if acc else "usdt:new"
+            plans = usdt.parse_plans(config.usdt_plans)
+            if len(plans) < 2:   # один тариф — как раньше, одна кнопка
+                rows = [[_btn(t(lang, "usdt_btn_onetap" if onetap else "btn_usdt"), cb_base)]]
+            else:   # несколько тарифов: 1 / 3 / 6 / 12 месяцев, чем дольше — тем дешевле месяц
+                month = await self.usdt_price_for(chat_id)
+                offer += t(lang, "usdt_plans_head")
+                rows = []
+                for months, pd in plans:
+                    price = usdt.plan_price(month, months, pd)
+                    per = f"{price / months:g}"
+                    offer += t(lang, "usdt_plan_line" if pd else "usdt_plan_line1", months=months, price=f"{price:g}",
+                               pct=f"{pd:g}", per=per)
+                    rows.append([_btn(t(lang, "usdt_plan_btn" if pd else "usdt_plan_btn1", months=months,
+                                        price=f"{price:g}", pct=f"{pd:g}"), f"{cb_base}:{months}")])
+            await self.bot.send_message(chat_id, offer, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
 
     @staticmethod
     def onetap_on() -> bool:
@@ -1463,6 +1689,19 @@ class App:
     async def usdt_price_for(self, uid: int) -> float:
         """Цена в USDT для подписчика — со скидкой за друзей."""
         return round(self.usdt_price() * (1 - await self.ref_discount(uid) / 100), 2)
+
+    @staticmethod
+    def plan_months(days: int) -> int:
+        """Сколько месяцев (по USDT_DAYS дней) в заявке."""
+        return max(1, round(days / max(1, config.usdt_days)))
+
+    async def plan_price_for(self, uid: int, months: int = 1) -> float:
+        """Цена в USDT за months месяцев: скидка за друзей и скидка тарифа (USDT_PLANS). Неизвестный тариф — 1 месяц."""
+        plans = dict(usdt.parse_plans(config.usdt_plans))
+        month = await self.usdt_price_for(uid)
+        if months not in plans:
+            return month
+        return usdt.plan_price(month, months, plans[months])
 
     async def grant_paid(self, chat_id: int, uid: int, aid: int | None, days: int, pay_text: str,
                          usdt_conn: bool = False, tx: str | None = None) -> None:
@@ -1551,7 +1790,7 @@ class App:
             return o
         try:
             inv = await xr.XRocketPay(config.xrocket_token, config.xrocket_api_url).create_invoice(
-                await self.usdt_price_for(uid), f"Auto trading · {o['days']} days · XAUUSD Gold",
+                await self.plan_price_for(uid, self.plan_months(o["days"])), f"Auto trading · {o['days']} days · XAUUSD Gold",
                 f"usdt:{o['id']}", (o["expires_ms"] - int(time.time() * 1000)) // 1000)
             if not inv.get("id") or not inv.get("link"):
                 raise xr.XRocketError(f"no id/link in {inv}")
@@ -1567,7 +1806,7 @@ class App:
             return o
         try:
             inv = await cb.CryptoPay(config.cryptobot_token, config.cryptobot_testnet).create_invoice(
-                await self.usdt_price_for(uid), f"Auto trading · {o['days']} days · XAUUSD Gold",
+                await self.plan_price_for(uid, self.plan_months(o["days"])), f"Auto trading · {o['days']} days · XAUUSD Gold",
                 f"usdt:{o['id']}", (o["expires_ms"] - int(time.time() * 1000)) // 1000)
             await self.db.usdt_set_cryptobot(o["id"], int(inv["invoice_id"]), inv["bot_invoice_url"])
         except Exception as e:  # noqa: BLE001
@@ -1575,28 +1814,32 @@ class App:
             return o
         return await self.db.usdt_get(o["id"])
 
-    async def usdt_new_order(self, chat_id: int, uid: int, lang: str, aid: int | None) -> None:
+    async def usdt_new_order(self, chat_id: int, uid: int, lang: str, aid: int | None, months: int = 1) -> None:
         """Заявка на оплату USDT: уникальная сумма на USDT_ORDER_MIN минут (та же заявка, если уже открыта)."""
         if aid is None:   # оплата подключения нового счёта — шаг воронки «открыл оплату»
             await self.db.funnel_mark(uid, "pay_open")
         pending = await self.db.usdt_pending()
+        # срок: months месяцев по тарифу USDT_PLANS (неизвестный — 1 месяц); та же заявка — на тот же счёт и срок
+        months = months if months in dict(usdt.parse_plans(config.usdt_plans)) else 1
+        days = config.usdt_days * months
+        price = await self.plan_price_for(uid, months)
         for o in pending:
-            if o["user_id"] == uid and o["account_id"] == aid:
+            if o["user_id"] == uid and o["account_id"] == aid and o["days"] == days:
                 o = await self.pay_invoices(o, uid)
-                await self.bot.send_message(chat_id, self.usdt_order_text(lang, o, await self.usdt_price_for(uid)), reply_markup=self.usdt_order_kb(
+                await self.bot.send_message(chat_id, self.usdt_order_text(lang, o, price), reply_markup=self.usdt_order_kb(
                     lang, o["id"], o.get("cb_url"), o.get("xr_url")))
                 return
         busy = await self.db.usdt_busy_amounts(int(time.time() * 1000) - USDT_LATE_MS)   # +6 ч после срока
-        amount = usdt.pick_amount(await self.usdt_price_for(uid), busy)
+        amount = usdt.pick_amount(price, busy)
         if amount is None:
             await self.bot.send_message(chat_id, t(lang, "usdt_busy"))
             return
         now_ms = int(time.time() * 1000)
-        oid = await self.db.usdt_create(uid, chat_id, aid, amount, config.usdt_days, now_ms,
+        oid = await self.db.usdt_create(uid, chat_id, aid, amount, days, now_ms,
                                         now_ms + config.usdt_order_min * 60_000)
         o = await self.pay_invoices(await self.db.usdt_get(oid), uid)
-        log.info("usdt order %s: user %s, %s USDT, account %s", oid, uid, usdt.fmt_usdt(amount), aid)
-        await self.bot.send_message(chat_id, self.usdt_order_text(lang, o, await self.usdt_price_for(uid)),
+        log.info("usdt order %s: user %s, %s USDT, %s days, account %s", oid, uid, usdt.fmt_usdt(amount), days, aid)
+        await self.bot.send_message(chat_id, self.usdt_order_text(lang, o, price),
                                     reply_markup=self.usdt_order_kb(lang, oid, o.get("cb_url"), o.get("xr_url")))
 
     async def usdt_check(self) -> int:
@@ -1668,6 +1911,7 @@ class App:
                  usdt.fmt_usdt(o["amount"]), tx)
         await self.db.add_payment(uid, round(got / 10 ** (usdt.DECIMALS - 2)), "USDT", tx)
         self.spawn(self.ref_friend_paid(uid))
+        self.spawn(self.ref_commission(uid, round(got / 10 ** (usdt.DECIMALS - 2)), tx))
         try:
             await self.grant_paid(o["chat_id"], uid, o["account_id"], o["days"],
                                   pay_text=f"{usdt.fmt_usdt(got)} USDT ({via})", usdt_conn=True, tx=tx)
@@ -2517,6 +2761,127 @@ class App:
             except Exception:  # noqa: BLE001
                 log.exception("reconcile")
 
+    # ── проверка подключённых счетов и пауза при просадке ─────────────────────
+    async def account_problem(self, acc: dict) -> tuple[str, dict]:
+        """Проблема счёта (код или "") и данные счёта из MetaApi (balance, equity, …), если связь есть."""
+        api = self.autotrader.api
+        try:
+            meta = await api.get_account(acc["meta_id"], timeout=60)
+        except MetaApiError as e:
+            if e.status == 404 or e.code == "NotFoundError":
+                return "gone", {}
+            raise
+        state, conn = meta.get("state"), meta.get("connectionStatus")
+        if state in ("UNDEPLOYED", "UNDEPLOYING"):
+            return "undeployed", {}
+        if state != "DEPLOYED":
+            return "", {}   # разворачивается — посмотрим в следующий раз
+        if conn != "CONNECTED":
+            return "broker", {}
+        info = await api.account_info(acc["meta_id"], acc["region"], timeout=60)
+        if self.autotrader.price_only(acc):
+            return "", info
+        equity = float(info.get("equity") or 0)
+        if info.get("tradeAllowed") is False:
+            return "trade_off", info
+        free = info.get("freeMargin")
+        if equity > 0 and free is not None and float(free) < equity * 0.1:
+            return "margin", info
+        return "", info
+
+    async def account_watch(self) -> int:
+        """Раз в ACCOUNT_CHECK_MIN минут: проблемы счетов и просадка. Сообщение — когда та же проблема видна вторую
+        проверку подряд (короткий сбой MetaApi не тревожит). Возвращает, сколько сообщений отправлено."""
+        if not self.autotrader:
+            return 0
+        sent = 0
+        for acc in await self.db.trade_accounts(enabled_only=True, exempt=self.autotrader.free_ids):
+            if acc["user_id"] in self._connecting:
+                continue
+            try:
+                code, info = await self.account_problem(acc)
+            except Exception as e:  # noqa: BLE001
+                log.warning("account watch %s: %s", acc["login"], e)
+                continue
+            sent += await self._watch_problem(acc, code)
+            if info and not code:
+                sent += await self._watch_drawdown(acc, info)
+        return sent
+
+    async def _watch_problem(self, acc: dict, code: str) -> int:
+        aid, uid = acc["id"], acc["user_id"]
+        seen = await self.db.get_kv(f"acw_seen:{aid}") or ""
+        told = await self.db.get_kv(f"acw:{aid}") or ""
+        await self.db.set_kv(f"acw_seen:{aid}", code)
+        lang = await self.lang_of(uid)
+        if code and code == seen and code != told:   # вторая проверка подряд — сообщаем один раз
+            await self.db.set_kv(f"acw:{aid}", code)
+            text = t(lang, "at_acc_prefix", login=acc["login"]) + t(lang, f"at_w_{code}")
+            await self._send(uid, lambda: self.bot.send_message(uid, text))
+            u = await self.db.get_user(uid) or {}
+            await self.notify_admins(f"🩺 Счёт {html.escape(str(acc['login']))} (id {uid}, "
+                                     f"{html.escape(u.get('first_name') or '—')}): {ACW_ADMIN.get(code, code)}")
+            log.info("account watch: %s %s", acc["login"], code)
+            return 1
+        if not code and told:   # проблема ушла
+            await self.db.set_kv(f"acw:{aid}", "")
+            text = t(lang, "at_acc_prefix", login=acc["login"]) + t(lang, "at_w_ok")
+            await self._send(uid, lambda: self.bot.send_message(uid, text))
+            return 1
+        return 0
+
+    async def _watch_drawdown(self, acc: dict, info: dict) -> int:
+        """Средства обычного счёта ниже максимума на AUTOTRADE_PAUSE_DD % — пауза автоторговли и вопрос подписчику."""
+        if config.autotrade_pause_dd <= 0 or acc.get("prop_plan") or self.autotrader.price_only(acc):
+            return 0
+        equity = float(info.get("equity") or 0)
+        if equity <= 0:
+            return 0
+        aid, uid = acc["id"], acc["user_id"]
+        key = f"acw_peak:{aid}"
+        if await self.db.get_kv(f"acw_dd:{aid}"):   # счёт снова включён после паузы — считаем от нынешних средств
+            await self.db.set_kv(f"acw_dd:{aid}", "")
+            await self.db.set_kv(key, f"{equity:.2f}")
+            return 0
+        peak = max(float(await self.db.get_kv(key) or 0), equity)
+        await self.db.set_kv(key, f"{peak:.2f}")
+        dd = (1 - equity / peak) * 100
+        if dd < config.autotrade_pause_dd:
+            return 0
+        await self.db.set_trade_enabled(aid, False)
+        await self.db.set_kv(f"acw_dd:{aid}", "1")
+        lang = await self.lang_of(uid)
+        cur = info.get("currency") or ""
+        text = t(lang, "at_acc_prefix", login=acc["login"]) + t(
+            lang, "at_dd_pause", dd=f"{dd:.1f}", peak=f"{peak:,.2f} {cur}".strip(), equity=f"{equity:,.2f} {cur}".strip())
+        kb = InlineKeyboardMarkup(inline_keyboard=[[_btn(t(lang, "at_btn_dd_resume"), f"acw:go:{aid}")],
+                                                   [_btn(t(lang, "at_btn_dd_keep"), f"acw:keep:{aid}")]])
+        await self._send(uid, lambda: self.bot.send_message(uid, text, reply_markup=kb))
+        await self.notify_admins(f"⏸ Пауза автоторговли: счёт {html.escape(str(acc['login']))} (id {uid}) "
+                                 f"просел на {dd:.1f} % от максимума ({peak:.2f} → {equity:.2f}).")
+        log.info("drawdown pause: %s dd %.1f%%", acc["login"], dd)
+        return 1
+
+    async def dd_resume(self, uid: int, aid: int) -> bool:
+        """Подписчик решил продолжить после паузы: включаем счёт, максимум — от нынешних средств."""
+        acc = await self.db.get_account(aid)
+        if not acc or acc["user_id"] != uid:
+            return False
+        await self.db.set_trade_enabled(aid, True)
+        await self.db.set_kv(f"acw_dd:{aid}", "1")   # следующая проверка возьмёт нынешние средства за максимум
+        return True
+
+    async def account_watch_loop(self) -> None:
+        if not self.autotrader or config.account_check_min <= 0:
+            return
+        await asyncio.sleep(300)
+        while True:
+            try:
+                await self.account_watch()
+            except Exception:  # noqa: BLE001
+                log.exception("account watch")
+            await asyncio.sleep(config.account_check_min * 60)
+
     async def results_loop(self, every: float = 600) -> None:
         """Раз в 10 минут: итог закрытых сделок автоторговли из истории брокера (MetaApi) — в базу."""
         if not self.autotrader:
@@ -3359,12 +3724,14 @@ class App:
                 return
             if parts[1] == "new":
                 await c.answer()
-                await self.usdt_new_order(c.message.chat.id, uid, lang, None)
+                months = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 1
+                await self.usdt_new_order(c.message.chat.id, uid, lang, None, months)
             elif parts[1] == "acc" and len(parts) > 2 and parts[2].isdigit():
                 acc = await self.db.get_account(int(parts[2]))
                 await c.answer()
+                months = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else 1
                 await self.usdt_new_order(c.message.chat.id, uid, lang,
-                                          acc["id"] if acc and acc["user_id"] == uid else None)
+                                          acc["id"] if acc and acc["user_id"] == uid else None, months)
             elif parts[1] == "chk" and len(parts) > 2 and parts[2].isdigit():
                 o = await self.db.usdt_get(int(parts[2]))
                 if not o or o["user_id"] != uid:
@@ -3498,10 +3865,117 @@ class App:
         # нажатие кнопки меню во время анкеты или подключения счёта открывает раздел, а не считается ответом
         self._register_propsig()
         self._register_autotrade()
+        self._register_more()
 
         @r.message(CapitalStates.waiting, F.text, ~F.text.startswith("/"))
         async def capital_bad(m: Message):  # ждём капитал, а прислали не число и не кнопку меню
             await m.answer(t(await self.lang_of(m.from_user.id), "cap_bad"))
+
+    def _register_more(self) -> None:
+        """Деньги партнёрам, отзывы, пауза счёта при просадке."""
+        r = self.router
+
+        @r.callback_query(F.data.startswith("refm:"))
+        async def refm_cb(c: CallbackQuery):
+            uid, parts = c.from_user.id, c.data.split(":")
+            if parts[1] == "req":
+                await c.answer()
+                await c.message.answer(await self.refm_request(uid, await self.lang_of(uid)))
+            elif parts[1] in ("send", "done", "no") and len(parts) > 2 and parts[2].isdigit() and self.is_admin(uid):
+                await c.answer()
+                res = await self.refm_finish(int(parts[2]), parts[1])
+                if res.startswith(("✅", "❌")):
+                    try:
+                        await c.message.edit_reply_markup(reply_markup=None)
+                    except Exception:  # noqa: BLE001
+                        pass
+                await c.message.answer(res)
+            else:
+                await c.answer()
+
+        @r.callback_query(F.data.startswith("acw:"))
+        async def acw_cb(c: CallbackQuery):
+            uid, lang, parts = c.from_user.id, await self.lang_of(c.from_user.id), c.data.split(":")
+            if len(parts) < 3 or not parts[2].isdigit():
+                await c.answer()
+                return
+            if parts[1] == "go" and await self.dd_resume(uid, int(parts[2])):
+                await c.answer()
+                await c.message.answer(t(lang, "at_dd_resumed"))
+            elif parts[1] == "keep":
+                await c.answer()
+                await c.message.answer(t(lang, "at_dd_kept"))
+            else:
+                await c.answer()
+                return
+            try:
+                await c.message.edit_reply_markup(reply_markup=None)
+            except Exception:  # noqa: BLE001
+                pass
+
+        @r.message(Command("refpays"))
+        async def refpays_cmd(m: Message):
+            """Админ: последние заявки партнёров на выплату."""
+            if not self.is_admin(m.from_user.id):
+                return
+            rows = await self.db.ref_payouts(n=20)
+            lines = [f"💸 <b>Выплаты партнёрам</b> ({config.ref_commission_pct:g} % от оплат друзей)"]
+            for p in rows:
+                lines.append(f"#{p['id']} · id {p['ref_id']} · {fmt_cents(p['cents'])} USDT · {p['status']}"
+                             + (f" · {html.escape(p['note'] or '')}" if p.get("note") else ""))
+            if not rows:
+                lines.append("Заявок пока нет.")
+            await m.answer("\n".join(lines))
+
+        self._register_reviews()
+
+    @staticmethod
+    async def _drop_kb(c: CallbackQuery) -> None:
+        try:
+            await c.message.edit_reply_markup(reply_markup=None)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _register_reviews(self) -> None:
+        """Отзывы подписчиков: оценка ⭐, пара слов, одобрение админа, /reviews."""
+        r = self.router
+
+        @r.callback_query(F.data.startswith("rv:"))
+        async def rv_cb(c: CallbackQuery, state: FSMContext):
+            uid, lang, parts = c.from_user.id, await self.lang_of(c.from_user.id), c.data.split(":")
+            act = parts[1] if len(parts) > 1 else ""
+            arg = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 0
+            await c.answer()
+            if act == "s" and 1 <= arg <= 5:
+                rid = await self.db.add_review(uid, arg)
+                await state.set_state(ReviewStates.text)
+                await state.update_data(rid=rid)
+                await self._drop_kb(c)
+                await c.message.answer(t(lang, "rv_ask_text" if arg >= 4 else "rv_ask_fix"),
+                                       reply_markup=InlineKeyboardMarkup(inline_keyboard=[[_btn(t(lang, "rv_btn_skip"), f"rv:skip:{rid}")]]))
+            elif act == "later":
+                await self._drop_kb(c)
+            elif act == "skip" and arg:
+                await state.clear()
+                await self._drop_kb(c)
+                await self.review_done(uid, arg, "")
+                await c.message.answer(t(lang, "rv_thanks"))
+            elif act in ("pub", "hide") and arg and self.is_admin(uid):
+                res = await self.review_decide(arg, act == "pub")
+                await self._drop_kb(c)
+                await c.message.answer(res)
+
+        @r.message(ReviewStates.text, F.text, ~F.text.startswith("/"), ~F.text.in_(MENU_TEXTS))
+        async def rv_text(m: Message, state: FSMContext):
+            rid = (await state.get_data()).get("rid")
+            await state.clear()
+            if rid:
+                await self.review_done(m.from_user.id, int(rid), m.text.strip()[:500])
+            await m.answer(t(await self.lang_of(m.from_user.id), "rv_thanks"))
+
+        @r.message(Command("reviews"))
+        async def rv_list(m: Message):
+            await m.answer(await self.reviews_text(await self.lang_of(m.from_user.id)))
 
     def _register_autotrade(self) -> None:
         r = self.router
@@ -3998,6 +4472,34 @@ class App:
                 log.warning("health loop", exc_info=True)
             await asyncio.sleep(every)
 
+    def watchdog_state(self) -> tuple[bool, str]:
+        """(всё ли хорошо, причина беды) — для внешнего сторожа."""
+        if self.alerts and self.alerts.net_down():
+            return False, "no connection to Telegram: " + (self.alerts.net_error or "")[:300]
+        idle = time.monotonic() - self.engine.last_ok
+        stage, stage_for = self.engine.stage, time.monotonic() - self.engine.stage_since
+        if (market_open(pd.Timestamp.now(tz="UTC")) and idle > config.alert_stall_min * 60
+                and market_stalled(idle, config.check_interval, stage, stage_for)):
+            return False, f"market not checked for {idle / 60:.0f} min: " + stall_reason(self.engine.last_error, stage, stage_for)
+        return True, ""
+
+    async def watchdog_ping(self) -> bool:
+        ok, reason = self.watchdog_state()
+        done = await health.ping(config.healthcheck_url, ok, reason)
+        if done and await self.db.get_kv("hc_url") != config.healthcheck_url:   # первая отметка — админу
+            await self.db.set_kv("hc_url", config.healthcheck_url)
+            await self.notify_admins("🐶 <b>Внешний сторож подключён.</b> Если сервер или бот перестанут отвечать, "
+                                     "сервис сторожа сам пришлёт вам сообщение.")
+        return done
+
+    async def watchdog_loop(self) -> None:
+        while config.healthcheck_url:
+            try:
+                await self.watchdog_ping()
+            except Exception:  # noqa: BLE001
+                log.warning("watchdog", exc_info=True)
+            await asyncio.sleep(max(30, config.healthcheck_sec))
+
     async def backup(self, now: pd.Timestamp | None = None) -> bool:
         """Раз в день в BACKUP_TIME (местное время): копия базы в backups и файлом админам."""
         at = parse_hhmm(config.backup_time)
@@ -4399,6 +4901,7 @@ class App:
             asyncio.create_task(self.health_loop()),
             asyncio.create_task(self.partial_loop()),
             asyncio.create_task(self.backup_loop()),
+            asyncio.create_task(self.watchdog_loop()),
             asyncio.create_task(self.weekly_report_loop()),
             asyncio.create_task(self.daily_report_loop()),
             asyncio.create_task(self.engine.run_forever(config.check_interval)),
@@ -4408,9 +4911,11 @@ class App:
             asyncio.create_task(self.morning_review_loop()),
             asyncio.create_task(self.autotrade_billing_loop()),
             asyncio.create_task(self.usdt_loop()),
+            asyncio.create_task(self.review_loop()),
             asyncio.create_task(self.prop_loop()),
             asyncio.create_task(self.live_card_loop()),
             asyncio.create_task(self.reconcile_loop()),
+            asyncio.create_task(self.account_watch_loop()),
             asyncio.create_task(self.results_loop()),
             asyncio.create_task(self.release_offer_on_start()),
             asyncio.create_task(self.video_check_loop()),

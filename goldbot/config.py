@@ -178,6 +178,11 @@ class Config:
     # нет связи с Telegram дольше ALERT_TG_MIN минут — админу одно сообщение, когда связь вернётся
     # (короткие обрывы бот переживает сам и о них не пишет)
     alert_tg_min: int = int(os.getenv("ALERT_TG_MIN", "5"))
+    # внешний сторож: бот раз в HEALTHCHECK_SEC секунд отмечается по ссылке HEALTHCHECK_URL (бесплатно — healthchecks.io).
+    # Отметки нет (сервер выключен, бот упал) — сервис сам пишет в Telegram. Рынок не проверяется или нет связи с
+    # Telegram — бот шлёт /fail, сервис тоже сообщит. Пусто — выключено
+    healthcheck_url: str = os.getenv("HEALTHCHECK_URL", "").strip()
+    healthcheck_sec: int = int(os.getenv("HEALTHCHECK_SEC", "300"))
     # прокси для связи с Telegram, если хостинг или провайдер её режет: http://user:pass@host:port
     # или socks5://user:pass@host:port. Пусто — напрямую
     telegram_proxy: str = os.getenv("TELEGRAM_PROXY", "").strip()
@@ -246,6 +251,9 @@ class Config:
     trongrid_api_key: str = os.getenv("TRONGRID_API_KEY", "").strip()
     usdt_price: float = float(os.getenv("USDT_PRICE", "0") or 0)          # 0 — как AUTOTRADE_MONTH_USD
     usdt_days: int = int(os.getenv("USDT_DAYS", "30"))
+    # оплата сразу за несколько месяцев со скидкой: «месяцев:скидка %» через запятую (месяц = USDT_DAYS дней).
+    # 1:0,3:10,6:15,12:20 при 100 USDT → 100 / 270 / 510 / 960 USDT. Только «1:0» — как раньше, одна кнопка.
+    usdt_plans: str = os.getenv("USDT_PLANS", "1:0,3:10,6:15,12:20")
     usdt_order_min: int = int(os.getenv("USDT_ORDER_MIN", "120"))         # сколько минут ждём перевод по заявке
     usdt_check_sec: int = int(os.getenv("USDT_CHECK_SEC", "30"))
     # биржи берут комиссию за вывод — бот показывает сумму «с комиссией» для каждой (Имя:комиссия USDT через запятую;
@@ -274,6 +282,18 @@ class Config:
     # кто пригласил REF_DISCOUNT_FRIENDS друзей и больше — скидка REF_DISCOUNT_PCT % на автоторговлю (USDT; 0 — выкл.)
     ref_discount_friends: int = int(os.getenv("REF_DISCOUNT_FRIENDS", "10"))
     ref_discount_pct: float = float(os.getenv("REF_DISCOUNT_PCT", "50"))
+    # деньги партнёрам: с каждой оплаты автоторговли приглашённого друга пригласившему REF_COMMISSION_PCT % в USDT
+    # (0 — выкл.). Вывести можно от REF_PAYOUT_MIN USDT; каждую выплату подтверждает админ, бот платит через @xRocket
+    # (нужен XROCKET_TOKEN и USDT на балансе приложения xRocket) или админ платит сам и жмёт «Выплачено».
+    # отзывы: в REVIEW_TIME (местное время), если сигналы за 7 дней в плюсе, бот просит оценить его до REVIEW_BATCH
+    # подписчиков в день — кто с ботом не меньше REVIEW_MIN_DAYS дней и кого не спрашивали REVIEW_EVERY_DAYS дней.
+    # 4–5 ⭐ — просим пару слов; админ одобряет, отзыв попадает в /reviews, на сайт с результатами и в канал. Пусто — выкл.
+    review_time: str = os.getenv("REVIEW_TIME", "19:00")
+    review_batch: int = int(os.getenv("REVIEW_BATCH", "40"))
+    review_min_days: int = int(os.getenv("REVIEW_MIN_DAYS", "7"))
+    review_every_days: int = int(os.getenv("REVIEW_EVERY_DAYS", "60"))
+    ref_commission_pct: float = float(os.getenv("REF_COMMISSION_PCT", "20"))
+    ref_payout_min: float = float(os.getenv("REF_PAYOUT_MIN", "10"))
     # защита обычного счёта от плохих дней (reports/day_guard_research.md), день — по времени сервера (PROP_DAY_TZ):
     # после AUTOTRADE_DAY_LOSSES Stop Loss за день — до завтра без новых сделок (0 — выкл.); AUTOTRADE_DAY_SIDE=1 —
     # за день только в сторону первой сделки дня; баланс ниже своего максимума на AUTOTRADE_DD_PCT % — риск ×
@@ -282,6 +302,12 @@ class Config:
     autotrade_day_side: bool = os.getenv("AUTOTRADE_DAY_SIDE", "0") not in ("0", "false", "no", "")
     autotrade_dd_pct: float = float(os.getenv("AUTOTRADE_DD_PCT", "0"))
     autotrade_dd_mult: float = float(os.getenv("AUTOTRADE_DD_MULT", "0.5"))
+    # проверка подключённых счетов раз в ACCOUNT_CHECK_MIN минут (0 — выкл.): нет связи с брокером (сменили пароль,
+    # демо истёк), счёт выключен или удалён в MetaApi, торговля запрещена, мало свободной маржи — подписчику и
+    # админу сообщение сразу, а не когда сделка не откроется. AUTOTRADE_PAUSE_DD — средства обычного счёта ниже
+    # своего максимума на столько % — бот ставит автоторговлю на паузу и спрашивает подписчика (0 — выкл.)
+    account_check_min: int = int(os.getenv("ACCOUNT_CHECK_MIN", "30"))
+    autotrade_pause_dd: float = float(os.getenv("AUTOTRADE_PAUSE_DD", "15"))
     # проп-счета FundedNext, всё в % от размера счёта: риск на сделку и на сильный сигнал (больше PROP_MAX_TRADE_PCT ≤ 1 %
     # бот не ставит), за день все сделки вместе — не больше PROP_RISK_CAP ≤ 3 %, подушка до лимитов
     # FundedNext (ближе — бот закрывает сделки и останавливается), что закрывать у лимита:
