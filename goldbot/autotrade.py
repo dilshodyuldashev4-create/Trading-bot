@@ -237,6 +237,12 @@ class MetaApi:
         body = await self._ok("GET", f"{self._client(account_id, region)}/history-deals/position/{position_id}")
         return body.get("deals", []) if isinstance(body, dict) else (body or [])
 
+    async def deals_by_time(self, account_id: str, region: str, start: str, end: str,
+                            offset: int = 0, limit: int = 1000) -> list[dict]:
+        body = await self._ok("GET", f"{self._client(account_id, region)}/history-deals/time/{start}/{end}"
+                                     f"?offset={offset}&limit={limit}", timeout=30)
+        return body.get("deals", []) if isinstance(body, dict) else (body or [])
+
     async def history_orders(self, account_id: str, region: str, start: str, end: str) -> list[dict]:
         body = await self._ok("GET", f"{self._client(account_id, region)}/history-orders/time/{start}/{end}",
                               timeout=20)
@@ -955,7 +961,8 @@ class AutoTrader:
             await self.db.update_prop_state(acc["id"], prop_halt="loss")
             raise MetaApiError("prop day stop after a stop loss", "PROP_DAY_LOSS")
         risk = (self.prop_strong_risk_pct if strong else self.prop_risk_pct) * self.prop_strategy_risk.get(key, 1.0)
-        risk = pr.scaled_risk(risk, balance, float(acc["prop_size"]), self.prop_dd_pct, self.prop_dd_mult)
+        risk = pr.scaled_risk(risk, balance, float(acc["prop_size"]), pr.dd_pct_for(acc.get("prop_plan"), self.prop_dd_pct),
+                              self.prop_dd_mult)
         budget, reason = pr.risk_budget(acc, equity, positions, risk, self.prop_guard_pct, contract,
                                         min(self.prop_risk_cap, pr.DAILY_CAP_PCT), self.prop_max_trade)
         vol = pr.volume_for(budget, sl_dist, spec, self.prop_max_lot)
@@ -1261,6 +1268,52 @@ class AutoTrader:
 
         return list(await asyncio.gather(*(one(tr) for tr in trades)))
 
+    # ── итоги сделок у брокера ─────────────────────────────────────────────
+    async def sync_results(self, give_up_days: float = 3) -> int:
+        """Забирает из истории сделок MetaApi итог закрытых сделок бота (цена входа/выхода, прибыль с комиссией
+        и свопом) и сохраняет в базу. Один запрос истории на счёт. Возвращает, сколько сделок сохранено."""
+        rows = await self.db.pending_auto_results()
+        by_acc: dict[int, list[dict]] = {}
+        for r in rows:
+            by_acc.setdefault(r["account_id"], []).append(r)
+        saved = 0
+        for aid, trs in by_acc.items():
+            acc = await self.db.get_account(aid)
+            if not acc:   # счёт отключили и удалили — историю уже не получить
+                for tr in trs:
+                    await self.db.save_auto_result(tr["signal_id"], aid, synced=2)
+                continue
+            try:
+                saved += await self._sync_account(acc, trs, give_up_days)
+            except Exception as e:  # noqa: BLE001
+                log.info("sync results %s: %s", acc["login"], e)
+        return saved
+
+    async def _sync_account(self, acc: dict, trs: list[dict], give_up_days: float) -> int:
+        mid, region = acc["meta_id"], acc["region"]
+        fmt = "%Y-%m-%dT%H:%M:%S.000Z"
+        first = min(_parse_time(tr["created_at"]) or _now() for tr in trs) - timedelta(hours=1)
+        start, end = first.strftime(fmt), (_now() + timedelta(hours=1)).strftime(fmt)
+        by_pos: dict[str, list[dict]] = {}
+        page = 1000
+        for n in range(50):   # не больше 50 000 сделок за раз
+            deals = await self.api.deals_by_time(mid, region, start, end, offset=n * page, limit=page)
+            for d in deals or []:
+                if d.get("positionId"):
+                    by_pos.setdefault(str(d["positionId"]), []).append(d)
+            if len(deals or []) < page:
+                break
+        saved = 0
+        for tr in trs:
+            res = position_result(by_pos.get(str(tr["position_id"]), []))
+            if res:
+                await self.db.save_auto_result(tr["signal_id"], acc["id"], currency=acc.get("currency") or "USD",
+                                               **res)
+                saved += 1
+            elif str(tr["position_id"]) not in by_pos and not _fresh(tr["created_at"], give_up_days * 86400):
+                await self.db.save_auto_result(tr["signal_id"], acc["id"], synced=2)   # у брокера такой нет
+        return saved
+
     async def _close_one(self, tr: dict) -> CloseResult:
         uid, sid, aid = tr["user_id"], tr["signal_id"], tr["account_id"]
         acc = await self.db.get_account(aid)
@@ -1288,6 +1341,59 @@ class AutoTrader:
 def _now():
     from datetime import datetime, timezone
     return datetime.now(timezone.utc)
+
+
+def position_result(deals: list[dict]) -> dict | None:
+    """Итог позиции по её сделкам у брокера: средняя цена входа и выхода, прибыль с комиссией и свопом,
+    время закрытия. None — позиция ещё открыта (закрыта не вся) или сделок нет."""
+    ins, outs = [], []
+    for d in deals or []:
+        et = str(d.get("entryType") or "").upper()
+        if "OUT" in et:
+            outs.append(d)
+        elif et.endswith("IN"):
+            ins.append(d)
+    vol = lambda ds: sum(float(d.get("volume") or 0) for d in ds)  # noqa: E731
+    vin, vout = vol(ins), vol(outs)
+    if not outs or vin <= 0 or vout + 1e-6 < vin:
+        return None
+
+    def avg(ds):
+        v = vol(ds)
+        return round(sum(float(d.get("price") or 0) * float(d.get("volume") or 0) for d in ds) / v, 5) if v else None
+    profit = sum(float(d.get(k) or 0) for d in deals for k in ("profit", "commission", "swap"))
+    times = [t for t in (_parse_time(d.get("time")) for d in outs) if t is not None]
+    return {"open_price": avg(ins), "close_price": avg(outs), "profit": round(profit, 2),
+            "closed_at": (max(times) if times else _now()).isoformat()}
+
+
+def summarize_results(rows: list[dict]) -> dict:
+    """Итог закрытых у брокера сделок: прибыль по валютам счетов, сколько сделок и в плюсе,
+    проскальзывание входа против цены сигнала (среднее и худшее, в пипсах)."""
+    pnl: dict[str, float] = {}
+    slips: list[float] = []
+    for r in rows:
+        cur = r.get("currency") or "USD"
+        pnl[cur] = round(pnl.get(cur, 0.0) + float(r.get("profit") or 0), 2)
+        sp = slippage_pips(int(r.get("direction") or 0), r.get("signal_entry"), r.get("open_price"))
+        if sp is not None:
+            slips.append(sp)
+    return {"pnl": pnl, "n": len(rows), "win": sum(1 for r in rows if float(r.get("profit") or 0) > 0),
+            "slip_avg": sum(slips) / len(slips) if slips else None, "slip_max": max(slips) if slips else None}
+
+
+def fmt_pnl(pnl: dict[str, float]) -> str:
+    """{'USD': 12.5, 'USC': -300} → «+12.50 USD, −300.00 USC»."""
+    if not pnl:
+        return "0.00"
+    return ", ".join(f"{'+' if v >= 0 else '−'}{abs(v):,.2f} {c}".replace(",", " ") for c, v in sorted(pnl.items()))
+
+
+def slippage_pips(direction: int, signal_entry: float | None, open_price: float | None) -> float | None:
+    """Проскальзывание входа в пипсах: + — брокер открыл хуже цены сигнала, − — лучше."""
+    if not signal_entry or not open_price:
+        return None
+    return direction * (open_price - signal_entry) / PIP
 
 
 def _bot_side(p: dict) -> int:
