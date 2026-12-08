@@ -178,6 +178,11 @@ class Config:
     # нет связи с Telegram дольше ALERT_TG_MIN минут — админу одно сообщение, когда связь вернётся
     # (короткие обрывы бот переживает сам и о них не пишет)
     alert_tg_min: int = int(os.getenv("ALERT_TG_MIN", "5"))
+    # внешний сторож: бот раз в HEALTHCHECK_SEC секунд отмечается по ссылке HEALTHCHECK_URL (бесплатно — healthchecks.io).
+    # Отметки нет (сервер выключен, бот упал) — сервис сам пишет в Telegram. Рынок не проверяется или нет связи с
+    # Telegram — бот шлёт /fail, сервис тоже сообщит. Пусто — выключено
+    healthcheck_url: str = os.getenv("HEALTHCHECK_URL", "").strip()
+    healthcheck_sec: int = int(os.getenv("HEALTHCHECK_SEC", "300"))
     # прокси для связи с Telegram, если хостинг или провайдер её режет: http://user:pass@host:port
     # или socks5://user:pass@host:port. Пусто — напрямую
     telegram_proxy: str = os.getenv("TELEGRAM_PROXY", "").strip()

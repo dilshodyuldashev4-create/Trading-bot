@@ -53,6 +53,7 @@ from .ai_brain import AIBrain, report as ai_brain_report
 from .news import NewsService
 from .results import WIN, move_pips, part_pips, signal_pips, signal_r, tp1_move_pips
 from .health import TG_FILE_LIMIT, AlertHandler, Watch, backup_db, export_db, market_stalled, stall_reason
+from . import health
 
 log = logging.getLogger(__name__)
 
@@ -4101,6 +4102,34 @@ class App:
                 log.warning("health loop", exc_info=True)
             await asyncio.sleep(every)
 
+    def watchdog_state(self) -> tuple[bool, str]:
+        """(всё ли хорошо, причина беды) — для внешнего сторожа."""
+        if self.alerts and self.alerts.net_down():
+            return False, "no connection to Telegram: " + (self.alerts.net_error or "")[:300]
+        idle = time.monotonic() - self.engine.last_ok
+        stage, stage_for = self.engine.stage, time.monotonic() - self.engine.stage_since
+        if (market_open(pd.Timestamp.now(tz="UTC")) and idle > config.alert_stall_min * 60
+                and market_stalled(idle, config.check_interval, stage, stage_for)):
+            return False, f"market not checked for {idle / 60:.0f} min: " + stall_reason(self.engine.last_error, stage, stage_for)
+        return True, ""
+
+    async def watchdog_ping(self) -> bool:
+        ok, reason = self.watchdog_state()
+        done = await health.ping(config.healthcheck_url, ok, reason)
+        if done and await self.db.get_kv("hc_url") != config.healthcheck_url:   # первая отметка — админу
+            await self.db.set_kv("hc_url", config.healthcheck_url)
+            await self.notify_admins("🐶 <b>Внешний сторож подключён.</b> Если сервер или бот перестанут отвечать, "
+                                     "сервис сторожа сам пришлёт вам сообщение.")
+        return done
+
+    async def watchdog_loop(self) -> None:
+        while config.healthcheck_url:
+            try:
+                await self.watchdog_ping()
+            except Exception:  # noqa: BLE001
+                log.warning("watchdog", exc_info=True)
+            await asyncio.sleep(max(30, config.healthcheck_sec))
+
     async def backup(self, now: pd.Timestamp | None = None) -> bool:
         """Раз в день в BACKUP_TIME (местное время): копия базы в backups и файлом админам."""
         at = parse_hhmm(config.backup_time)
@@ -4491,6 +4520,7 @@ class App:
             asyncio.create_task(self.health_loop()),
             asyncio.create_task(self.partial_loop()),
             asyncio.create_task(self.backup_loop()),
+            asyncio.create_task(self.watchdog_loop()),
             asyncio.create_task(self.weekly_report_loop()),
             asyncio.create_task(self.daily_report_loop()),
             asyncio.create_task(self.engine.run_forever(config.check_interval)),
