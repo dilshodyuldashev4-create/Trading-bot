@@ -172,6 +172,12 @@ PROP_COLUMNS = (("prop_plan", "TEXT"), ("prop_stage", "TEXT"), ("prop_size", "RE
                 ("prop_worst_day", "REAL"))
 
 
+# итог сделки автоторговли у брокера: заполняет AutoTrader.sync_results по истории сделок MetaApi.
+# synced: 0 — ещё не забрали, 1 — итог есть, 2 — у брокера не нашли (счёт удалён, история пустая)
+RESULT_COLUMNS = (("open_price", "REAL"), ("close_price", "REAL"), ("profit", "REAL"), ("currency", "TEXT"),
+                  ("closed_at", "TEXT"), ("synced", "INTEGER NOT NULL DEFAULT 0"))
+
+
 def now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -251,6 +257,11 @@ class DB:
         cur = await self.conn.execute("PRAGMA table_info(trade_accounts)")
         if "risk_pct" not in [r[1] for r in await cur.fetchall()]:  # риск на сделку, выбранный подписчиком
             await self.conn.execute("ALTER TABLE trade_accounts ADD COLUMN risk_pct REAL")
+        cur = await self.conn.execute("PRAGMA table_info(auto_trades)")
+        acols = [r[1] for r in await cur.fetchall()]
+        for c, typ in RESULT_COLUMNS:  # итог сделки у брокера (MetaApi): цены входа/выхода, прибыль
+            if c not in acols:
+                await self.conn.execute(f"ALTER TABLE auto_trades ADD COLUMN {c} {typ}")
         # воронка: шаги, которые были до неё, берём из счетов и заявок USDT (повторный запуск ничего не меняет)
         await self.conn.execute("INSERT OR IGNORE INTO funnel (user_id, step, created_at) "
                                 "SELECT user_id, 'connected', MIN(created_at) FROM trade_accounts GROUP BY user_id")
@@ -848,6 +859,39 @@ class DB:
         await self.conn.execute("UPDATE auto_trades SET status=? WHERE signal_id=? AND account_id=?",
                                 (status, sid, aid))
         await self.conn.commit()
+
+    # ── итоги сделок автоторговли у брокера ───────────────────────────────────
+    async def pending_auto_results(self) -> list[dict]:
+        """Сделки бота у брокера, итог которых ещё не забрали: сделка или её сигнал уже закрыты."""
+        cur = await self.conn.execute(
+            "SELECT t.*, s.status AS signal_status FROM auto_trades t JOIN signals s ON s.id=t.signal_id "
+            "WHERE t.signal_id>0 AND COALESCE(t.position_id,'')!='' AND t.synced=0 "
+            "AND (t.status='closed' OR s.status!='open') ORDER BY t.created_at")
+        return [dict(r) for r in await cur.fetchall()]
+
+    async def save_auto_result(self, sid: int, aid: int, synced: int = 1, open_price: float | None = None,
+                               close_price: float | None = None, profit: float | None = None,
+                               currency: str | None = None, closed_at: str | None = None) -> None:
+        await self.conn.execute(
+            "UPDATE auto_trades SET open_price=?, close_price=?, profit=?, currency=?, closed_at=?, synced=? "
+            "WHERE signal_id=? AND account_id=?",
+            (open_price, close_price, profit, currency, closed_at, synced, sid, aid))
+        await self.conn.commit()
+
+    async def auto_results(self, since: datetime | None = None, uid: int | None = None) -> list[dict]:
+        """Закрытые у брокера сделки автоторговли с итогом (с since, у подписчика uid) и данными сигнала и счёта."""
+        q = ("SELECT t.*, s.direction, s.entry AS signal_entry, a.login, a.demo, a.prop_plan "
+             "FROM auto_trades t JOIN signals s ON s.id=t.signal_id LEFT JOIN trade_accounts a ON a.id=t.account_id "
+             "WHERE t.synced=1")
+        args: list = []
+        if since is not None:
+            q += " AND t.closed_at>=?"
+            args.append(_iso(since))
+        if uid is not None:
+            q += " AND t.user_id=?"
+            args.append(uid)
+        cur = await self.conn.execute(q + " ORDER BY t.closed_at", args)
+        return [dict(r) for r in await cur.fetchall()]
 
     # ── оплата USDT TRC20 (goldbot/usdt.py) ────────────────────────────────────
     async def usdt_create(self, uid: int, chat_id: int, account_id: int | None, amount: int, days: int,
