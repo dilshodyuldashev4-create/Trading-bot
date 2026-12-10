@@ -310,6 +310,22 @@ a{color:var(--gold2)}
 @keyframes fall{to{transform:translateY(105vh) rotate(720deg);opacity:.2}}
 .tvbox{height:280px;margin:0 -6px;border-radius:14px;overflow:hidden}
 #alertChips:empty{display:none}
+.ic{width:16px;height:16px;flex:none;color:var(--gold2);filter:drop-shadow(0 0 6px #f5b83d55)}
+.track2{position:relative;margin-top:12px;padding-right:62px}
+.track2 .track{margin-top:6px}
+.track .fill{position:absolute;top:0;bottom:0;border-radius:6px;transition:left .8s,width .8s cubic-bezier(.2,.8,.2,1)}
+.track .fill.pos{background:linear-gradient(90deg,#3ee09a55,#3ee09a)}.track .fill.neg{background:linear-gradient(90deg,#ff5d73,#ff5d7355)}
+.track s{position:absolute;top:-4px;bottom:-4px;width:2px;background:#fff9;transform:translateX(-50%);border-radius:2px}
+.tlab{position:relative;height:16px;margin-top:6px;font-size:10px;font-weight:700;color:var(--muted)}
+.tlab span{position:absolute;top:0}.tlab span:first-child{left:0}.tlab span:last-child{right:0}.tlab span[style]{transform:translateX(-50%)}
+.rchip{position:absolute;right:0;top:0;font-size:12px;font-weight:800;padding:3px 7px;border-radius:8px;background:#ffffff0d}
+.win{position:fixed;inset:0;z-index:34;display:grid;place-items:center;background:#0009;backdrop-filter:blur(4px);opacity:0;transition:opacity .3s}
+.win.on{opacity:1}
+.win>div{text-align:center;padding:26px 30px;border-radius:24px;background:linear-gradient(160deg,#1d1606,#0b0f19);border:1px solid #f7d46b66;box-shadow:0 0 60px #f5b83d55;transform:scale(.8);transition:transform .4s cubic-bezier(.2,1.4,.4,1)}
+.win.on>div{transform:none}
+.win .big{font-size:44px}.win b{display:block;font-size:34px;margin-top:6px}.win small{color:var(--muted);font-weight:700}
+.skel{height:100%;border-radius:14px;background:linear-gradient(100deg,#ffffff08 30%,#ffffff17 50%,#ffffff08 70%);background-size:300% 100%;animation:skel 1.3s linear infinite}
+@keyframes skel{from{background-position:100% 0}to{background-position:-100% 0}}
 </style>
 </head>
 <body>
@@ -350,6 +366,24 @@ let lastPrice = null, marketTimer = null, busy = false;
 const PAGES = ["home", "stats", "learn", "prop", "profile"];
 let learnDone = new Set(), lesson = null, quiz = {}, calcS = null, learnTab = "text", video = null, videoDone = new Set();
 
+/* иконки Lucide (ISC, vendor/LICENSE-lucide.txt) */
+const ICONS = {
+  "sparkles": '<path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/>',
+  "globe": '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+  "graduation-cap": '<path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/>',
+  "trophy": '<path d="M10 14.66V17a1 1 0 0 1-1 1 2 2 0 0 0-2 2v2"/><path d="M14 14.66V17a1 1 0 0 0 1 1 2 2 0 0 1 2 2v2"/><path d="M17.916 10H19.5A2.5 2.5 0 0 0 22 7.5V5a1 1 0 0 0-1-1h-3"/><path d="M4 22h16"/><path d="M6 9a6 6 0 0 0 12 0V3a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1z"/><path d="M6.084 10H4.5A2.5 2.5 0 0 1 2 7.5V5a1 1 0 0 1 1-1h3"/>',
+  "briefcase": '<path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/>',
+  "trending-up": '<path d="M16 7h6v6"/><path d="m22 7-8.5 8.5-5-5L2 17"/>',
+  "chart-candlestick": '<path d="M9 5v4"/><rect width="4" height="6" x="7" y="9" rx="1"/><path d="M9 15v2"/><path d="M17 3v2"/><rect width="4" height="8" x="15" y="5" rx="1"/><path d="M17 13v3"/><path d="M3 3v16a2 2 0 0 0 2 2h16"/>',
+  "ruler": '<path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/>',
+  "scroll-text": '<path d="M15 12h-5"/><path d="M15 8h-5"/><path d="M19 17V5a2 2 0 0 0-2-2H4"/><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"/>',
+  "radio": '<path d="M16.247 7.761a6 6 0 0 1 0 8.478"/><path d="M19.075 4.933a10 10 0 0 1 0 14.134"/><path d="M4.925 19.067a10 10 0 0 1 0-14.134"/><path d="M7.753 16.239a6 6 0 0 1 0-8.478"/><circle cx="12" cy="12" r="2"/>',
+  "shield-check": '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
+  "bot": '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
+  "brain": '<path d="M12 18V5"/><path d="M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4"/><path d="M17.707 6.294A3 3 0 1 0 12 5a3 3 0 1 0-5.707 1.294"/><path d="M17.996 5.125a4 4 0 0 1 2.526 5.77"/><path d="M18 18a4 4 0 0 0 2-7.465"/><path d="M19.967 17.482a4 4 0 1 1-7.967.517 4 4 0 1 1-7.967-.517"/><path d="M6 18a4 4 0 0 1-2-7.465"/><path d="M6.004 5.125a4 4 0 0 0-2.526 5.77"/>',
+  "receipt": '<path d="M12 17V7"/><path d="M16 8h-6a2 2 0 0 0 0 4h4a2 2 0 0 1 0 4H8"/><path d="M4 3a1 1 0 0 1 1-1 1.3 1.3 0 0 1 .7.2l.933.6a1.3 1.3 0 0 0 1.4 0l.934-.6a1.3 1.3 0 0 1 1.4 0l.933.6a1.3 1.3 0 0 0 1.4 0l.933-.6a1.3 1.3 0 0 1 1.4 0l.934.6a1.3 1.3 0 0 0 1.4 0l.933-.6A1.3 1.3 0 0 1 19 2a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1 1.3 1.3 0 0 1-.7-.2l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.934.6a1.3 1.3 0 0 1-1.4 0l-.933-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-1.4 0l-.934-.6a1.3 1.3 0 0 0-1.4 0l-.933.6a1.3 1.3 0 0 1-.7.2 1 1 0 0 1-1-1z"/>'
+};
+function ic(n) { return `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ""}</svg>`; }
 function tr(k, v) { let s = T[k] ?? k; if (v) for (const [a, b] of Object.entries(v)) s = s.split("{" + a + "}").join(b); return s; }
 function haptic(kind = "light") { try { if (["success","error","warning"].includes(kind)) tg.HapticFeedback.notificationOccurred(kind); else if (kind === "sel") tg.HapticFeedback.selectionChanged(); else tg.HapticFeedback.impactOccurred(kind); } catch (e) {} }
 function toast(msg, kind) { const el = $("#toast"); el.textContent = msg; el.classList.add("on"); if (kind) haptic(kind); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("on"), 2600); }
@@ -476,17 +510,27 @@ function wireChart(id, pts) {
 }
 
 /* ── главная ── */
+// полоска сделки: слева стоп, справа тейк, отметка входа и закрашенный путь от входа до цены
+function track(s, price) {
+  const span = s.tp - s.sl; if (!span) return "";
+  const f = v => Math.max(0, Math.min(1, (v - s.sl) / span)), ef = f(s.entry);
+  if (price == null) return "";
+  const pf = f(price), risk = Math.abs(s.entry - s.sl), r = risk ? (s.dir * (price - s.entry)) / risk : 0;
+  const a = Math.min(ef, pf), w = Math.abs(pf - ef), good = r >= 0;
+  return `<div class="track2"><div class="track"><b class="fill ${good ? "pos" : "neg"}" style="left:${(a * 100).toFixed(1)}%;width:${(w * 100).toFixed(1)}%"></b>
+    <s style="left:${(ef * 100).toFixed(1)}%"></s><i style="left:${(pf * 100).toFixed(1)}%"></i></div>
+    <div class="tlab"><span class="neg">SL</span><span style="left:${(ef * 100).toFixed(1)}%">${esc(tr("entry"))}</span><span class="pos">TP</span></div>
+    <span class="rchip num ${good ? "pos" : "neg"}">${r >= 0 ? "+" : "−"}${Math.abs(r).toFixed(2)}R</span></div>`;
+}
 function sigCard(s, price) {
   const buy = s.dir === 1, now = price != null ? (s.dir * (price - s.entry)) / S.pip : null;
-  const lo = Math.min(s.sl, s.tp), hi = Math.max(s.sl, s.tp), pos = price != null ? Math.max(0, Math.min(1, (price - lo) / (hi - lo))) : null;
-  const toTp = buy ? pos : pos != null ? 1 - pos : null; // слева стоп, справа тейк
   // сторона, номер и метка — одной строкой, дата — строкой ниже: на узком экране ничего не переносится
   return `<div class="sig ${buy ? "buy" : "sell"}${s.prop ? " prop" : ""}"><div class="between"><div><div class="row" style="gap:8px"><span class="side ${buy ? "buy" : "sell"}">${buy ? "BUY" : "SELL"}</span>
     <b class="num">#${s.id}</b>${s.prop ? `<span class="ptag">🏆 ${esc(tr("prop_tag"))}</span>` : `<span class="ptag reg">📡 ${esc(tr("reg_tag"))}</span>`}</div>
     <div class="sub" style="font-size:12px;margin-top:4px">🕒 ${esc(fmtDate(s.ts))}</div></div>
     ${now != null ? `<b class="num ${cls(now)}" data-live="${s.id}" style="font-size:17px">${pips(now)}</b>` : ""}</div>
     <div class="lv"><div>${esc(tr("entry"))}<b class="num">${s.entry.toFixed(2)}</b></div><div>SL<b class="num neg">${s.sl.toFixed(2)}</b></div><div>TP<b class="num pos">${s.tp.toFixed(2)}</b></div></div>
-    ${toTp != null ? `<div class="track"><i style="left:${(toTp * 100).toFixed(1)}%"></i></div>` : ""}
+    ${track(s, price)}
     ${s.prop_lot != null ? `<div class="sub mt">${s.prop ? "🏆" : "💼"} ${esc(tr(s.prop ? "prop_lot" : "reg_prop_lot", { lot: s.prop_lot.toFixed(2) }))}</div>` : ""}
     ${s.part ? `<div class="sub mt">✓ ${esc(tr("part_done"))}</div>` : ""}</div>`;
 }
@@ -497,9 +541,9 @@ function renderHome() {
     <div class="live mt2"><span class="dot"></span>${esc(tr("live"))}</div>
     <div class="price num" id="price">${m.price != null ? m.price.toFixed(2) : `<span class="sub">${esc(tr("price_wait"))}</span>`}</div></div>`;
   h += chartCard();
-  h += `<div class="card"><h3>📡 ${esc(tr("open_trades"))}<span class="sp"></span><span class="chip warn num" id="openCnt"${m.open.length ? "" : " hidden"}>${m.open.length}</span></h3><div id="openList">
+  h += `<div class="card"><h3>${ic("radio")}${esc(tr("open_trades"))}<span class="sp"></span><span class="chip warn num" id="openCnt"${m.open.length ? "" : " hidden"}>${m.open.length}</span></h3><div id="openList">
     ${m.open.length ? m.open.map(s => sigCard(s, m.price)).join("") : `<div class="sub">${esc(tr("no_open"))}</div>`}</div></div>`;
-  h += `<div class="card"><h3>📈 ${esc(tr("tab_stats"))}<span class="sp"></span><span style="text-transform:none;letter-spacing:0">${esc(tr("stats_30"))}</span></h3>
+  h += `<div class="card"><h3>${ic("trending-up")}${esc(tr("tab_stats"))}<span class="sp"></span><span style="text-transform:none;letter-spacing:0">${esc(tr("stats_30"))}</span></h3>
     <div class="ringwrap">${ring((c30.wr ?? 0) / 100, 118, 10, c30.wr != null ? `<span data-count="${c30.wr}" data-fmt="pct">0%</span>` : "—", tr("wr"))}
     <div class="stat2"><div><small>${esc(tr("total_pips"))}</small><b class="num ${cls(c30.total)}" data-count="${c30.total}">0</b></div>
     <div><small>${esc(tr("signals"))}</small><b class="num">${c30.n}</b></div>
@@ -537,9 +581,9 @@ function loadLWC() {
   return tvLoading;
 }
 function chartCard() {
-  return `<div class="card"><h3>📊 ${esc(tr("chart_title"))}</h3>
+  return `<div class="card"><h3>${ic("chart-candlestick")}${esc(tr("chart_title"))}</h3>
     <div class="chips" id="tvTf" style="margin-bottom:10px">${[["15min", "M15"], ["1h", "H1"]].map(([k, l]) => `<button data-tf="${k}" class="${tvTf === k ? "on" : ""}">${l}</button>`).join("")}</div>
-    <div id="tv" class="tvbox"><div class="sub" style="padding:20px">${esc(tr("chart_empty"))}</div></div>
+    <div id="tv" class="tvbox"><div class="skel"></div></div>
     <div class="chips mt" id="alertChips">${alertChips()}</div>
     <button class="btn ghost mt" onclick="newAlert()">${esc(tr("alert_btn"))}</button></div>`;
 }
@@ -548,11 +592,11 @@ function wireTv() { document.querySelectorAll("#tvTf [data-tf]").forEach(b => b.
 async function initChart() {
   const seq = ++tvSeq;
   try { await loadLWC(); } catch (e) { return; }
-  let j; try { j = await api("candles", { tf: tvTf }); } catch (e) { return; }
+  let j; try { j = await api("candles", { tf: tvTf }); } catch (e) { const b = $("#tv"); if (b && seq === tvSeq && b.querySelector(".skel")) b.innerHTML = `<div class="sub" style="padding:20px">${esc(tr("chart_empty"))}</div>`; return; }
   const box = $("#tv"); if (!box || seq !== tvSeq) return;
   const sh = tzShift();
   tvBars = (j.bars || []).map(b => ({ time: b[0] + sh, open: b[1], high: b[2], low: b[3], close: b[4] }));
-  if (!tvBars.length) return;
+  if (!tvBars.length) { box.innerHTML = `<div class="sub" style="padding:20px">${esc(tr("chart_empty"))}</div>`; return; }
   const L = window.LightweightCharts;
   if (tv) { try { tv.remove(); } catch (e) {} }
   box.innerHTML = ""; tvLines = []; tvMarks = null;
@@ -614,7 +658,7 @@ function delAlert(id, price) {
 }
 function propMini() {
   const p = S.prop, f = p.progress;
-  return `<div class="card" onclick="go('prop')" style="cursor:pointer"><h3>🛡 ${esc(tr("prop_title"))}<span class="sp"></span>→</h3>
+  return `<div class="card" onclick="go('prop')" style="cursor:pointer"><h3>${ic("shield-check")}${esc(tr("prop_title"))}<span class="sp"></span>→</h3>
     <div class="sub" style="margin:-6px 0 10px">${esc(p.plan_name)} · ${esc(p.stage_name)} · <span class="num">${money(p.size)}</span></div>
     <div class="between"><div><div class="sub">${esc(tr("balance"))}</div><b class="num" style="font-size:22px">${usd2(p.balance)}</b> <span class="num ${cls(p.profit_pct)}">${p.profit_pct >= 0 ? "+" : ""}${p.profit_pct.toFixed(2)}%</span></div>
     ${f != null ? `<div style="text-align:right"><div class="sub">${esc(tr("progress"))}</div><b class="goldtxt num" style="font-size:22px">${Math.round(f * 100)}%</b></div>` : ""}</div>
@@ -637,15 +681,15 @@ function renderStats() {
     <div class="kpi"><b class="num ${cls(c.avg)}">${pips(c.avg)}</b><span>${esc(tr("avg"))}</span></div>
     <div class="kpi"><b class="num neg">${c.dd ? pips(-c.dd) : "0"}</b><span>${esc(tr("max_dd"))}</span></div>
     <div class="kpi"><b class="num goldtxt">${c.streak}</b><span>${esc(tr("streak"))}</span></div></div>
-  <div class="card mt"><h3>✨ ${esc(tr("curve"))}</h3><div class="sub">${esc(tr("curve_note"))}</div>${chart(c.pts, 190, "statChart")}</div>`;
+  <div class="card mt"><h3>${ic("sparkles")}${esc(tr("curve"))}</h3><div class="sub">${esc(tr("curve_note"))}</div>${chart(c.pts, 190, "statChart")}</div>`;
   const by = {}; for (const x of list) { if (x.status === "open" || x.pips == null) continue; const k = x.strategy || "—"; (by[k] ||= { n: 0, w: 0, l: 0, p: 0 }); by[k].n++; by[k].p += x.pips; if (S.stats.win.includes(x.status)) by[k].w++; else if (x.status === "sl") by[k].l++; }
   const rows = Object.entries(by).sort((a, b) => b[1].p - a[1].p), mx = Math.max(1, ...rows.map(([, v]) => Math.abs(v.p)));
-  if (rows.length) h += `<div class="card"><h3>🧠 ${esc(tr("by_strategy"))}</h3>${rows.map(([k, v]) => `<div class="strat"><div class="between"><span>${esc(S.stats.strategies[k] || k)}</span><b class="num ${cls(v.p)}">${pips(v.p)}</b></div>
+  if (rows.length) h += `<div class="card"><h3>${ic("brain")}${esc(tr("by_strategy"))}</h3>${rows.map(([k, v]) => `<div class="strat"><div class="between"><span>${esc(S.stats.strategies[k] || k)}</span><b class="num ${cls(v.p)}">${pips(v.p)}</b></div>
     <div class="bar" style="height:6px"><i class="${v.p >= 0 ? "g" : "r"}" data-w="${(Math.abs(v.p) / mx * 100).toFixed(1)}%"></i></div>
     <small>${v.n} · ${esc(tr("wr"))} ${v.w + v.l ? Math.round(100 * v.w / (v.w + v.l)) + "%" : "—"}</small></div>`).join("")}</div>`;
   const F = [["all", "f_all"], ["win", "f_win"], ["loss", "f_loss"], ["open", "f_open"]];
   const fl = list.filter(x => hFilter === "all" || (hFilter === "open" ? x.status === "open" : hFilter === "win" ? S.stats.win.includes(x.status) : x.status !== "open" && !S.stats.win.includes(x.status) && (x.pips ?? 0) <= 0));
-  h += `<div class="card"><h3>🧾 ${esc(tr("history"))}</h3><div class="chips" id="hChips">${F.map(([k, l]) => `<button data-f="${k}" class="${k === hFilter ? "on" : ""}">${esc(tr(l))}</button>`).join("")}</div>
+  h += `<div class="card"><h3>${ic("receipt")}${esc(tr("history"))}</h3><div class="chips" id="hChips">${F.map(([k, l]) => `<button data-f="${k}" class="${k === hFilter ? "on" : ""}">${esc(tr(l))}</button>`).join("")}</div>
     <div class="mt">${fl.length ? fl.slice(0, hShow).map(tradeRow).join("") : `<div class="empty">${esc(tr("no_trades"))}</div>`}</div>
     ${fl.length > hShow ? `<button class="btn ghost mt" id="more">${esc(tr("more"))}</button>` : ""}</div>`;
   if (S.myfxbook) h += `<button class="btn ghost" onclick="openLink('${esc(S.myfxbook)}')">🔎 ${esc(tr("myfxbook"))}</button>`;
@@ -674,7 +718,7 @@ function renderProp() {
   const el = $("#p-prop"); let h = `<div class="stagger">`;
   if (S.prop && !propEdit) {
     const p = S.prop, f = p.progress;
-    h += `<div class="card gold"><div class="between"><h3 style="margin:0">🛡 ${esc(tr("prop_title"))}</h3><span class="chip warn">${esc(p.stage_name)}</span></div>
+    h += `<div class="card gold"><div class="between"><h3 style="margin:0">${ic("shield-check")}${esc(tr("prop_title"))}</h3><span class="chip warn">${esc(p.stage_name)}</span></div>
       <div class="sub" style="margin-top:4px">${esc(p.plan_name)} · <span class="num">${money(p.size)}</span></div>
       <div class="ringwrap mt2">${ring(f ?? 1, 140, 12, f != null ? Math.round(f * 100) + "%" : "★", f != null ? tr("progress") : p.stage_name)}
       <div class="stat2"><div style="grid-column:span 2"><small>${esc(tr("balance"))}</small><b class="num" style="font-size:24px" data-count="${p.balance}" data-fmt="usd">$0</b></div>
@@ -685,7 +729,7 @@ function renderProp() {
       ${p.next_stage ? `<button class="btn mt" id="nextStage">🚀 ${esc(tr("next_stage", { stage: p.next_stage_name }))}</button>` : ""}</div>`;
     h += propOpenCard();
     h += propHistCard();
-    h += `<div class="card"><h3>📏 ${esc(tr("day_limit"))} / ${esc(tr("total_limit"))}</h3>
+    h += `<div class="card"><h3>${ic("ruler")}${esc(tr("day_limit"))} / ${esc(tr("total_limit"))}</h3>
       ${p.day_stopped ? `<div class="chip bad" style="white-space:normal">⛔ ${esc(tr("day_stopped", { time: p.reset }))}</div>` : ""}
       ${p.failed ? `<div class="chip bad mt" style="white-space:normal">⚠️ ${esc(tr("failed"))}</div>` : ""}
       ${limitBar(tr("day_limit"), p.day_left, p.day_limit, `${esc(tr("floor"))} <span class="num">${usd2(p.day_floor)}</span>`)}
@@ -723,7 +767,7 @@ function histCard(x) {
 function propHistCard() {
   const H = S.prop_hist; if (!H) return "";
   const list = H.trades.slice(0, phShow);
-  return `<div class="card"><h3>📜 ${esc(tr("prop_hist"))}<span class="sp"></span><span class="chip num"${H.n ? "" : " hidden"}>${H.n}</span></h3>
+  return `<div class="card"><h3>${ic("scroll-text")}${esc(tr("prop_hist"))}<span class="sp"></span><span class="chip num"${H.n ? "" : " hidden"}>${H.n}</span></h3>
     ${H.n ? `<div class="hsum"><div><b class="num">${H.n}</b><span>${esc(tr("ph_trades"))}</span></div>
       <div><b class="num pos">${H.wins}</b><span>${esc(tr("ph_wins"))} · ${Math.round(H.wins / H.n * 100)}%</span></div>
       <div><b class="num ${cls(H.usd)}">${(H.usd > 0 ? "+" : H.usd < 0 ? "−" : "") + money(Math.round(Math.abs(H.usd)), 0)}</b><span>${esc(tr("ph_total"))} · ${esc(rFmt(H.r))}</span></div></div>
@@ -733,12 +777,12 @@ function propHistCard() {
 }
 function propOpenCard() {
   const n = S.market.open.filter(s => s.prop_lot != null).length;
-  return `<div class="card"><h3>🏆 ${esc(tr("prop_open"))}<span class="sp"></span><span class="chip warn num" id="propCnt"${n ? "" : " hidden"}>${n}</span></h3><div id="propOpen">${propOpenList(S.market)}</div></div>`;
+  return `<div class="card"><h3>${ic("trophy")}${esc(tr("prop_open"))}<span class="sp"></span><span class="chip warn num" id="propCnt"${n ? "" : " hidden"}>${n}</span></h3><div id="propOpen">${propOpenList(S.market)}</div></div>`;
 }
 function propForm() {
   if (!form.plan) { const p = S.prop; form = p ? { plan: p.plan, stage: p.stage, size: p.size, only: p.only_prop } : { plan: null, stage: null, size: null, only: false }; }
   const plan = S.plans.find(x => x.key === form.plan);
-  let h = `<div class="card gold"><h3>🛡 ${esc(tr("prop_title"))}</h3><div style="font-size:18px;font-weight:800">${esc(tr("prop_sub"))}</div><p class="sub">${esc(tr("prop_intro"))}</p></div>
+  let h = `<div class="card gold"><h3>${ic("shield-check")}${esc(tr("prop_title"))}</h3><div style="font-size:18px;font-weight:800">${esc(tr("prop_sub"))}</div><p class="sub">${esc(tr("prop_intro"))}</p></div>
   <div class="card"><div class="lbl" style="margin-top:0">${esc(tr("plan"))}</div>
   ${S.plans.map(p => `<button class="opt ${p.key === form.plan ? "on" : ""}" data-plan="${p.key}"><b>${esc(p.name)}</b><span>${p.daily ? `${esc(tr("day_limit"))} ${p.daily}% · ` : ""}${esc(tr("total_limit"))} ${p.total}%${p.trailing ? " (" + esc(tr("trailing")) + ")" : ""}${Object.keys(p.targets).length ? " · " + Object.values(p.targets).map(v => "+" + v + "%").join(" / ") : ""}</span></button>`).join("")}`;
   if (plan) h += `<div class="lbl">${esc(tr("stage"))}</div><div class="chips" id="stChips">${plan.stages.map(s => `<button data-st="${s.key}" class="${s.key === form.stage ? "on" : ""}">${esc(s.name)}</button>`).join("")}</div>`;
@@ -754,7 +798,7 @@ function propForm() {
 }
 function accountsBlock() {
   if (!S.auto.enabled) return "";
-  let h = `<div class="card"><h3>🤖 ${esc(tr("accounts"))}</h3><div class="sub">${esc(tr("accounts_sub"))}</div>`;
+  let h = `<div class="card"><h3>${ic("bot")}${esc(tr("accounts"))}</h3><div class="sub">${esc(tr("accounts_sub"))}</div>`;
   if (!S.accounts.length) h += `<p class="sub">${esc(tr("no_accounts"))}</p>`;
   for (const a of S.accounts) {
     const pp = a.prop, st = a.read_only ? tr("price_only") : a.enabled ? tr("running") : tr("paused");
@@ -825,7 +869,7 @@ if (tg && tg.BackButton) try { tg.BackButton.onClick(() => { if (video) closeVid
 function learnMini() {
   const L = lessons(), n = learnDone.size, nx = nextLesson();
   if (!nx) return "";
-  return `<div class="card"><h3>🎓 ${esc(tr("learn_home"))}<span class="sp"></span><span class="num" style="letter-spacing:0">${esc(tr("learn_progress", { n, m: L.length }))}</span></h3>
+  return `<div class="card"><h3>${ic("graduation-cap")}${esc(tr("learn_home"))}<span class="sp"></span><span class="num" style="letter-spacing:0">${esc(tr("learn_progress", { n, m: L.length }))}</span></h3>
     <div class="bar" style="margin-top:0"><i class="gold" data-w="${(n / L.length * 100).toFixed(1)}%"></i></div>
     <button class="lcard next" onclick="openLesson('${nx.id}')"><div class="ln">${nx.icon}</div><div class="mid"><small>${esc(tr("lesson_n", { n: L.indexOf(nx) + 1 }))} · ${esc(tr("lesson_min", { n: nx.min }))}</small><b>${esc(nx.title)}</b><span>${esc(nx.sub)}</span></div><span class="go">→</span></button></div>`;
 }
@@ -972,7 +1016,7 @@ function shuffled(id, n) {
 }
 function quizBox(l) {
   const q = l.quiz, order = shuffled(l.id, q.a.length), pick = quiz.pick, solved = quiz.ok;
-  let h = `<div class="card gold" id="quiz"><h3>🧠 ${esc(tr("quiz"))}</h3><div style="font-size:16px;font-weight:700;line-height:1.45">${fill(q.q)}</div>`;
+  let h = `<div class="card gold" id="quiz"><h3>${ic("brain")}${esc(tr("quiz"))}</h3><div style="font-size:16px;font-weight:700;line-height:1.45">${fill(q.q)}</div>`;
   order.forEach((i, k) => {
     const c = solved && i === 0 ? "ok" : pick === i && i !== 0 ? "no" : "";
     h += `<button class="qopt ${c}" data-a="${i}" ${solved ? "disabled" : ""}><span class="k">${c === "ok" ? "✓" : c === "no" ? "✕" : "ABC"[k]}</span><span>${fill(q.a[i])}</span></button>`;
@@ -1027,7 +1071,7 @@ function wireLesson(el) {
 
 /* ── профиль ── */
 function subCard() {
-  return `<div class="card gold"><h3>📡 ${esc(tr("subscription"))}<span class="sp"></span><span class="chip ok">● ${esc(tr("free_chip"))}</span></h3>
+  return `<div class="card gold"><h3>${ic("radio")}${esc(tr("subscription"))}<span class="sp"></span><span class="chip ok">● ${esc(tr("free_chip"))}</span></h3>
     <p class="sub">${esc(tr("free_note"))}</p><div class="sub">${esc(tr("sub_perks"))}</div></div>`;
 }
 function renderProfile() {
@@ -1035,12 +1079,12 @@ function renderProfile() {
   let h = `<div class="stagger"><div class="card"><div class="row">${u.photo ? `<img class="avatar" style="width:56px;height:56px" src="${esc(u.photo)}" alt="">` : `<div class="avatar" style="width:56px;height:56px;font-size:22px">${esc((u.name || "T").slice(0, 1).toUpperCase())}</div>`}
     <div style="min-width:0"><b style="font-size:19px">${esc(u.name || tr("trader"))}</b><div class="sub">${esc(tr("your_id"))}: <span class="num">${u.id}</span></div></div></div></div>`;
   h += subCard();
-  h += `<div class="card"><h3>💼 ${esc(tr("capital"))}</h3><div class="sub">${esc(tr("capital_hint"))}</div>
+  h += `<div class="card"><h3>${ic("briefcase")}${esc(tr("capital"))}</h3><div class="sub">${esc(tr("capital_hint"))}</div>
     <div class="field"><span class="goldtxt" style="font-weight:800">$</span><input id="capIn" type="text" inputmode="decimal" value="${u.capital ? u.capital : ""}" placeholder="1000"><button class="mini g" id="capSave">${esc(tr("save"))}</button></div>
     ${u.lot != null ? `<div class="kpis mt" style="grid-template-columns:repeat(3,1fr)"><div class="kpi"><b class="num goldtxt">${u.lot.toFixed(2)}</b><span>${esc(tr("lot"))}</span></div>
       <div class="kpi"><b class="num neg">−$${Math.round(u.lot_loss)}</b><span>${esc(tr("if_sl"))}</span></div>
       <div class="kpi"><b class="num pos">+$${Math.round(u.lot_profit)}</b><span>${esc(tr("if_tp"))}</span></div></div>` : ""}</div>`;
-  h += `<div class="card"><h3>🌐 ${esc(tr("language"))}</h3><div class="seg langs" id="langSeg">${S.langs.map(l => `<button data-l="${l.code}" class="${l.code === S.lang ? "on" : ""}">${esc(l.name)}</button>`).join("")}</div></div>`;
+  h += `<div class="card"><h3>${ic("globe")}${esc(tr("language"))}</h3><div class="seg langs" id="langSeg">${S.langs.map(l => `<button data-l="${l.code}" class="${l.code === S.lang ? "on" : ""}">${esc(l.name)}</button>`).join("")}</div></div>`;
   h += `<button class="btn ghost" onclick="tg && tg.close()">💬 ${esc(tr("open_chat"))}</button><p class="note">${esc(tr("app_note"))}</p></div>`;
   const el = $("#p-profile"); el.innerHTML = h; animate(el);
   $("#langSeg").onclick = e => { const b = e.target.closest("button"); if (b && b.dataset.l !== S.lang) call("settings", { lang: b.dataset.l }, null).then(j => j && toast(T.saved, "success")); };
@@ -1075,7 +1119,9 @@ async function tick() {
   if (document.hidden || !S) return;
   try {
     const m = await api("market");
-    const prev = S.market.price, pn = S.market.open.filter(s => s.prop_lot != null).length; S.market = m;
+    const prev = S.market.price, pn = S.market.open.filter(s => s.prop_lot != null).length;
+    const gone = S.market.open.map(s => s.id).filter(id => !m.open.some(s => s.id === id)); S.market = m;
+    if (gone.length) setTimeout(() => celebrate(gone), 1500); // сделка закрылась — проверить, не тейк ли
     if (S.prop && m.open.filter(s => s.prop_lot != null).length < pn) setTimeout(load, 1500); // проп-сделка закрылась — обновить историю и баланс
     const el = $("#price");
     if (el && m.price != null) { el.textContent = m.price.toFixed(2); if (prev != null && m.price !== prev) { el.classList.remove("up", "down"); void el.offsetWidth; el.classList.add(m.price > prev ? "up" : "down"); setTimeout(() => el.classList.remove("up", "down"), 900); } }
@@ -1089,6 +1135,22 @@ async function tick() {
     const oc = $("#openCnt");
     if (oc) { oc.textContent = m.open.length; oc.hidden = !m.open.length; }
   } catch (e) {}
+}
+
+// сделка дошла до тейка, пока приложение открыто: конфетти, вибрация и всплывашка с прибылью
+const cheered = new Set();
+async function celebrate(ids) {
+  try { apply(await api("state")); } catch (e) { return; }
+  const win = (S.stats.trades || []).filter(x => ids.includes(x.id) && !cheered.has(x.id) && S.stats.win.includes(x.status) && x.pips > 0);
+  if (!win.length) return;
+  win.forEach(x => cheered.add(x.id));
+  const sum = win.reduce((a, x) => a + x.pips, 0), box = document.createElement("div");
+  box.className = "win";
+  box.innerHTML = `<div><div class="big">🎯</div><small>TP · ${win.map(x => "#" + x.id).join(" ")}</small><b class="num pos" data-count="${sum}">0</b><small>${esc(tr("pips"))}</small></div>`;
+  document.body.appendChild(box); haptic("success"); confetti(); countUp(box.querySelector("b"));
+  requestAnimationFrame(() => box.classList.add("on"));
+  const close = () => { box.classList.remove("on"); setTimeout(() => box.remove(), 350); };
+  box.onclick = close; setTimeout(close, 3800);
 }
 
 async function load() {
