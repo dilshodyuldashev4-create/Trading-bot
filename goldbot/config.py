@@ -104,6 +104,11 @@ class Config:
     volume_high: float = float(os.getenv("VOLUME_HIGH", "1.5"))
     volume_cut: float = float(os.getenv("VOLUME_CUT", "0.75"))
     volume_boost: float = float(os.getenv("VOLUME_BOOST", "1.25"))
+    # «стена объёма» (reports/volprofile_research.md): цена с наибольшим тиковым объёмом за VOLUME_WALL_DAYS прошлых
+    # дней стоит по ходу сделки ближе VOLUME_WALL_ATR ATR (M15) — на обычные счета сигнал не даём (+917 % против +883 %),
+    # на проп-счета идёт как раньше (там фильтр замедляет челлендж). 0 — выключить
+    volume_wall_days: int = int(os.getenv("VOLUME_WALL_DAYS", "5"))
+    volume_wall_atr: float = float(os.getenv("VOLUME_WALL_ATR", "1.0"))
     # лот по капиталу подписчика (по умолчанию risk 1%): table — таблица ($50→0.01, $100→0.02, $200→0.03, +0.01 за $100),
     # risk — стоп забирает не больше LOT_RISK_PCT % капитала
     # «вы опоздали»: если цена ушла от входа в сторону тейка на столько пипсов — предупреждаем не входить
