@@ -29,45 +29,7 @@ BASE = PL.KEYS10 + ["pdl", "fvg2_h1"]
 PIP = 0.10
 
 
-# ---------- профиль объёма ----------
-def profile_levels(df, period="1D", lookback=1, step=0.5):
-    """POC/VAH/VAL за прошлый период (lookback периодов назад до начала текущего). Объём свечи делится поровну
-    между ценовыми ячейками от low до high (шаг step $). Возвращает массивы длины df на M15."""
-    h, l, v = df.high.to_numpy(), df.low.to_numpy(), df.volume.to_numpy().astype(float)
-    key = df.index.floor(period) if period != "1W" else df.index.to_period("W").start_time
-    key = np.asarray(key)
-    uniq, first = np.unique(key, return_index=True)
-    bounds = list(first) + [len(df)]
-    per = []
-    for i in range(len(uniq)):
-        a, b = bounds[i], bounds[i + 1]
-        lo0, hi0 = l[a:b].min(), h[a:b].max()
-        n = int((hi0 - lo0) / step) + 2
-        hist = np.zeros(n)
-        for j in range(a, b):
-            i0, i1 = int((l[j] - lo0) / step), int((h[j] - lo0) / step)
-            hist[i0:i1 + 1] += v[j] / (i1 - i0 + 1)
-        per.append((lo0, hist))
-    out = np.full((len(uniq), 3), np.nan)
-    for i in range(lookback, len(uniq)):
-        # склеиваем lookback прошлых периодов в один профиль
-        lo0 = min(per[k][0] for k in range(i - lookback, i))
-        top = max(per[k][0] + len(per[k][1]) * step for k in range(i - lookback, i))
-        hist = np.zeros(int((top - lo0) / step) + 2)
-        for k in range(i - lookback, i):
-            s = int(round((per[k][0] - lo0) / step))
-            hist[s:s + len(per[k][1])] += per[k][1]
-        p = int(hist.argmax()); lo_i = hi_i = p; tot = hist.sum(); acc = hist[p]
-        while acc < 0.7 * tot:
-            up = hist[hi_i + 1] if hi_i + 1 < len(hist) else -1
-            dn = hist[lo_i - 1] if lo_i > 0 else -1
-            if up >= dn:
-                hi_i += 1; acc += up
-            else:
-                lo_i -= 1; acc += dn
-        out[i] = (lo0 + (p + 0.5) * step, lo0 + (hi_i + 1) * step, lo0 + lo_i * step)
-    pos = np.searchsorted(uniq, key)
-    return out[pos, 0], out[pos, 1], out[pos, 2]
+from goldbot.volume_profile import profile_levels, wall_ahead  # noqa: E402
 
 
 def first_n(sig, df, n=1):
@@ -91,16 +53,6 @@ def rebound_at(df, levels, tol=0.25, trend=None, n=1):
 
 
 # ---------- фильтры к сигналам бота ----------
-def wall_ahead(df, levels, dist=1.0):
-    """Маски: для покупки — есть уровень выше close ближе dist ATR; для продажи — ниже."""
-    c = df.close.to_numpy(); a = (df.high - df.low).rolling(14).mean().to_numpy()
-    up = np.zeros(len(df), bool); dn = np.zeros(len(df), bool)
-    for lv in levels:
-        up |= (lv > c) & (lv - c < dist * a)
-        dn |= (lv < c) & (c - lv < dist * a)
-    return up, dn
-
-
 def bounced(df, levels, look=8, tol=0.25):
     """Маски: за последние look баров low касался уровня снизу-держался (для buy) / high касался сверху (sell)."""
     c = df.close.to_numpy(); a = (df.high - df.low).rolling(14).mean().to_numpy()

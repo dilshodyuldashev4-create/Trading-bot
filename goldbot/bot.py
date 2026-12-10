@@ -490,6 +490,7 @@ class App:
         self.engine.confluence_single = config.confluence_single
         self.engine.confluence_strong = config.confluence_strong
         self.engine.volume_bars = config.volume_bars
+        self.engine.wall_days, self.engine.wall_atr = config.volume_wall_days, config.volume_wall_atr
         self.engine.strategy_risk = dict(config.strategy_risk)
         self.engine.size_cap = config.size_cap
         self.engine.confirm_size, self.engine.confirm_r = config.confirm_size, config.confirm_r

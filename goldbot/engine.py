@@ -23,6 +23,7 @@ from .i18n import DEFAULT, per_lang, t
 from .indicators import adx, atr, pin_bar
 from .live_strategy import STRATEGIES, LiveStrategy, daily_trend_side, expected_setup, resolve_keys
 from .market import TF_MINUTES, Provider
+from .volume_profile import wall_blocks
 
 log = logging.getLogger(__name__)
 
@@ -267,6 +268,8 @@ class SignalEngine:
         # тиковый объём сигнальной свечи против среднего за volume_bars прошлых: < volume_low — лот × volume_cut,
         # > volume_high — × volume_boost (reports/edge_research.md; 0 свечей — выключено)
         self.volume_bars = 0
+        # «стена объёма» впереди по ходу сделки — сигнал только для проп-счетов (reports/volprofile_research.md; 0 — выключено)
+        self.wall_days, self.wall_atr = 0, 1.0
         # вес риска стратегии: ключ → множитель лота (reports/edge2_research.md; нет в словаре — 1)
         self.strategy_risk: dict[str, float] = {}
         self.volume_low, self.volume_high = 1.0, 1.5
@@ -816,6 +819,16 @@ class SignalEngine:
         if prop_only and not (self.has_prop and await self.has_prop()):
             log.info("signal skipped (%s): ADX %.0f ≥ %g, no prop accounts", st.key, self.last_adx, self.adx_max)
             return None
+        wall = None if prop_only else await self.volume_wall(now, cache, d)
+        if wall is not None:
+            # самый объёмный уровень последних дней стоит прямо впереди — на обычных счетах сделка чаще упирается в него;
+            # на проп-счетах фильтр челлендж замедляет (reports/volprofile_research.md) — туда сигнал идёт как раньше
+            if prop_skip or not (self.has_prop and await self.has_prop()):
+                log.info("signal skipped (%s): volume wall %.2f ahead of %s", st.key, wall, "BUY" if d == 1 else "SELL")
+                return None
+            log.info("signal (%s): volume wall %.2f ahead of %s — only for prop accounts", st.key, wall,
+                     "BUY" if d == 1 else "SELL")
+            prop_only = True
         if self.pin_hours > 0 and self.pin_against(await self._candles("1h", now, cache), d):
             log.info("signal skipped (%s): H1 pin bar against %s", st.key, "BUY" if d == 1 else "SELL")
             return None  # рынок уже показал разворот (молот на дне / звезда на вершине)
@@ -872,7 +885,7 @@ class SignalEngine:
         size = round(size, 4)
         sid = await self.db.add_signal(st.key, d, entry, sl, tp, tp1, part, prop_only=prop_only, size=size)
         if prop_only:
-            log.info("signal #%s (%s) only for prop accounts: ADX %.0f ≥ %g", sid, st.key, self.last_adx, self.adx_max)
+            log.info("signal #%s (%s) only for prop accounts", sid, st.key)
         open_keys.add(st.key)
         open_dirs.add(d)
         fresh_dirs.add(d)
@@ -1029,6 +1042,17 @@ class SignalEngine:
             return None
         return await self._emit(st, df, d, now, price, self.news_signal_size, open_keys, open_dirs, fresh_dirs,
                                 lambda lang: breaking_line(info, lang), prop_skip=True)
+
+    async def volume_wall(self, now: pd.Timestamp, cache: dict, d: int) -> float | None:
+        """Уровень «стены объёма» (POC за wall_days прошлых дней по свечам M15), если он стоит по ходу сделки d
+        ближе wall_atr ATR; иначе None. Ошибка данных — None (сигнал не теряем)."""
+        if self.wall_days <= 0 or self.wall_atr <= 0:
+            return None
+        try:
+            return wall_blocks(await self._candles("15min", now, cache), d, self.wall_days, self.wall_atr)
+        except Exception:  # noqa: BLE001
+            log.exception("volume wall")
+            return None
 
     def adx_filtered(self, st: LiveStrategy, df: pd.DataFrame) -> bool:
         """Пробой при сильном разгоне рынка (ADX ≥ adx_max) — сигнал только для проп-счетов (reports/ideas_research.md)."""
