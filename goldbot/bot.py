@@ -2331,7 +2331,9 @@ class App:
     async def prop_rules(self, chat_id: int, lang: str, plan_key: str, stage: str, size: float) -> None:
         plan = pr.PLANS[plan_key]
         cap = config.prop_risk_cap
-        risk = min(config.prop_risk_pct, config.prop_max_trade_pct)
+        k = pr.INSTANT_RISK_MULT if plan.trailing else 1.0   # Instant: риск меньше (pr.account_risk)
+        risk = round(min(config.prop_risk_pct * k, config.prop_max_trade_pct), 3)
+        strong = round(min(config.prop_strong_risk_pct * k, config.prop_max_trade_pct), 3)
         n = lambda x: f"{x:,.0f}".replace(",", " ")  # noqa: E731
         acc = {"prop_plan": plan_key, "prop_size": size, "prop_day_balance": size, "prop_peak": size}
         lim = pr.limits(acc, size, cap)
@@ -2346,8 +2348,7 @@ class App:
                  daily=f"{plan.daily_pct:g}%" if plan.daily_pct else t(lang, "prop_none"), total=total,
                  target=target, days=str(plan.min_days) if pct and plan.min_days else t(lang, "prop_none"),
                  risk=f"{risk:g}", risk_usd=n(size * risk / 100),
-                 strong=f"{min(config.prop_strong_risk_pct, config.prop_max_trade_pct):g}",
-                 strong_usd=n(size * min(config.prop_strong_risk_pct, config.prop_max_trade_pct) / 100), max_trade=f"{config.prop_max_trade_pct:g}",
+                 strong=f"{strong:g}", strong_usd=n(size * strong / 100), max_trade=f"{config.prop_max_trade_pct:g}",
                  max_trade_usd=n(size * config.prop_max_trade_pct / 100),
                  max_open=f"{pr.MAX_OPEN_PCT:g}", max_open_usd=n(size * pr.MAX_OPEN_PCT / 100),
                  two=f"{2 * risk:g}", two_usd=n(size * 2 * risk / 100),
@@ -2357,7 +2358,11 @@ class App:
         if config.prop_day_losses > 0:
             text += "\n\n" + t(lang, "prop_rules_loss", n=config.prop_day_losses)
         dd = pr.dd_pct_for(plan_key, config.prop_dd_pct)
-        if dd > 0:
+        if plan.trailing and dd > 0 and pr.INSTANT_DD_ROOM > 0:
+            text += "\n" + t(lang, "prop_rules_dd_trail", room=f"{pr.INSTANT_DD_ROOM:g}",
+                              room_usd=n(size * pr.INSTANT_DD_ROOM / 100), risk=f"{risk:g}",
+                              low=f"{round(risk * config.prop_dd_mult, 3):g}")
+        elif dd > 0:
             low = min(config.prop_risk_pct, config.prop_max_trade_pct) * config.prop_dd_mult
             text += "\n" + t(lang, "prop_rules_dd", dd=f"{dd:g}", dd_usd=n(size * dd / 100),
                               risk=f"{risk:g}", low=f"{low:g}")

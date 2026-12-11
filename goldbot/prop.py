@@ -87,6 +87,35 @@ def dd_pct_for(plan: str | None, dd_pct: float) -> float:
     return dd_pct
 
 
+# Stellar Instant (общий лимит 6 % плавающий): опасна не просадка от начального баланса, а близость плавающей
+# границы — после +4 % она уже на −2 % от старта, а защита «баланс ниже −2 %» ещё не включилась. Поэтому у Instant
+# риск на сделку × INSTANT_RISK_MULT (0.5 % → 0.35 %), а риск ×DD_MULT — когда до границы ≤ INSTANT_DD_ROOM %.
+# Бэктест (scripts/instant_research.py, reports/instant_research.md): счётов потеряно за 180 дней 45 % → 5.6 %.
+INSTANT_RISK_MULT = float(os.getenv("PROP_INSTANT_RISK_MULT", "0.7"))
+INSTANT_DD_ROOM = float(os.getenv("PROP_INSTANT_DD_ROOM", "4"))
+
+
+def trailing_floor(acc: dict) -> float:
+    """Плавающая граница общего лимита (Instant): максимум минус total_pct %, но не выше начального баланса."""
+    plan = PLANS[acc["prop_plan"]]
+    size = float(acc["prop_size"])
+    peak = max(float(acc.get("prop_peak") or size), size)
+    return min(peak - size * plan.total_pct / 100, size)
+
+
+def account_risk(acc: dict, risk_pct: float, balance: float, dd_pct: float = DD_PCT, mult: float = DD_MULT) -> float:
+    """Риск на сделку для проп-счёта с учётом типа: у Instant — меньше и с защитой от плавающей границы,
+    у остальных — scaled_risk (у 2-Step порог dd_pct_for). dd_pct 0 — защита по просадке выключена у всех."""
+    plan_key = acc.get("prop_plan")
+    size = float(acc["prop_size"])
+    if plan_key in PLANS and PLANS[plan_key].trailing:
+        risk_pct *= INSTANT_RISK_MULT
+        if dd_pct > 0 and INSTANT_DD_ROOM > 0 and size > 0 and balance - trailing_floor(acc) <= size * INSTANT_DD_ROOM / 100:
+            return risk_pct * mult
+        return risk_pct
+    return scaled_risk(risk_pct, balance, size, dd_pct_for(plan_key, dd_pct), mult)
+
+
 def day_start(t: datetime, tz: str = "Europe/Athens") -> datetime:
     """Начало текущего торгового дня FundedNext (полночь по времени сервера) — для сравнения с временем сделок."""
     local = t.astimezone(ZoneInfo(tz))
@@ -127,8 +156,7 @@ def limits(acc: dict, equity: float, cap: float = DAILY_CAP_PCT) -> Limits:
     plan = PLANS[acc["prop_plan"]]
     size = float(acc["prop_size"])
     if plan.trailing:  # Instant: от максимума, но не выше начального баланса
-        peak = max(float(acc.get("prop_peak") or size), size)
-        total_floor = min(peak - size * plan.total_pct / 100, size)
+        total_floor = trailing_floor(acc)
     else:
         total_floor = size * (1 - plan.total_pct / 100)
     day_bal = float(acc.get("prop_day_balance") or size)
