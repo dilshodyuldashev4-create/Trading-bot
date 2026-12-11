@@ -244,3 +244,34 @@ class PropBotTextTests(unittest.TestCase):
         self.assertIn("🔢 Счёт", passed[1])
         self.assertIn("+8.50%", passed[1])
         self.assertEqual(passed[2].inline_keyboard[0][0].callback_data, "at:pnext")
+
+
+class InstantRiskTests(unittest.TestCase):
+    """Instant: риск ×0.7 (0.5 % → 0.35 %) и ×0.25, когда до плавающей границы ≤ 4 % (reports/instant_research.md)."""
+
+    def test_instant_base_risk(self):
+        a = acc("instant", 10_000, stage="funded")
+        self.assertAlmostEqual(pr.account_risk(a, 0.5, 10_000, 2, 0.25), 0.35)
+
+    def test_instant_guard_from_trailing_floor(self):
+        # максимум $10 400 → граница $9 800; баланс $10 150 — до границы 3.5 % ≤ 4 % → ×0.25,
+        # хотя от начального баланса это плюс (старая защита «−2 %» тут бы не включилась)
+        a = acc("instant", 10_000, peak=10_400, stage="funded")
+        self.assertAlmostEqual(pr.trailing_floor(a), 9_800)
+        self.assertAlmostEqual(pr.account_risk(a, 0.5, 10_150, 2, 0.25), 0.35 * 0.25)
+        self.assertAlmostEqual(pr.account_risk(a, 0.5, 10_300, 2, 0.25), 0.35)    # до границы 5 %
+        # граница остановилась на начальном балансе: максимум $11 000 → $10 000
+        b = acc("instant", 10_000, peak=11_000, stage="funded")
+        self.assertAlmostEqual(pr.trailing_floor(b), 10_000)
+        self.assertAlmostEqual(pr.account_risk(b, 0.5, 10_350, 2, 0.25), 0.35 * 0.25)
+        self.assertAlmostEqual(pr.account_risk(b, 0.5, 10_500, 2, 0.25), 0.35)
+
+    def test_instant_guard_off_with_dd_zero(self):
+        a = acc("instant", 10_000, peak=10_400, stage="funded")
+        self.assertAlmostEqual(pr.account_risk(a, 0.5, 10_150, 0, 0.25), 0.35)
+
+    def test_other_plans_unchanged(self):
+        self.assertEqual(pr.account_risk(acc("1step", 10_000), 0.5, 9_800, 2, 0.25), 0.125)
+        self.assertEqual(pr.account_risk(acc("1step", 10_000), 0.5, 9_900, 2, 0.25), 0.5)
+        self.assertEqual(pr.account_risk(acc("2step", 10_000), 0.5, 9_700, 2, 0.25), 0.5)   # у 2-Step с −4 %
+        self.assertEqual(pr.account_risk(acc("2step", 10_000), 0.5, 9_600, 2, 0.25), 0.125)

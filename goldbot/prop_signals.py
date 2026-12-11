@@ -87,8 +87,7 @@ def plan_trade(sub: dict, trades: list[dict], sl_dist: float, *, risk_pct: float
     if goal is not None and balance + 1e-6 >= goal:
         return {"lot": MIN_LOT, "risk_usd": round(MIN_LOT * 100 * sl_dist, 2),
                 "risk_pct": MIN_LOT * 100 * sl_dist / size * 100, "reason": "goal"}
-    risk = pr.scaled_risk(strong_pct if strong else risk_pct, balance, size, pr.dd_pct_for(sub["plan"], dd_pct),
-                          dd_mult)
+    risk = pr.account_risk(acc, strong_pct if strong else risk_pct, balance, dd_pct, dd_mult)
     budget, reason = pr.risk_budget(acc, balance, open_positions(trades), risk, guard_pct, 100,
                                     min(cap, pr.DAILY_CAP_PCT), max_trade)
     lot = pr.volume_for(budget, sl_dist, None, MAX_LOT)
@@ -144,7 +143,7 @@ def state(sub: dict, *, risk_pct: float, cap: float, max_trade: float, dd_pct: f
     plan = pr.PLANS[sub["plan"]]
     lim = pr.limits(acc, balance, min(cap, pr.DAILY_CAP_PCT))
     goal = pr.target_balance(acc)
-    risk = min(pr.scaled_risk(risk_pct, balance, size, pr.dd_pct_for(sub["plan"], dd_pct), dd_mult), max_trade,
+    risk = min(pr.account_risk(acc, risk_pct, balance, dd_pct, dd_mult), max_trade,
                pr.MAX_TRADE_PCT)
     passed = goal is not None and balance + 1e-6 >= goal
     return {
