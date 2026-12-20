@@ -136,6 +136,23 @@ class MarketHoursTests(unittest.TestCase):
         self.assertFalse(market_open(ts("2026-11-10 22:30")))  # вт 17:30 NY — перерыв
         self.assertTrue(market_open(ts("2026-11-10 15:00")))   # вт день
 
+    def test_holidays(self):
+        from goldbot.chart import drawable
+        from goldbot.engine import market_open, next_open
+        ts = lambda s: pd.Timestamp(s, tz="UTC")  # noqa: E731
+        self.assertTrue(market_open(ts("2026-12-24 18:40")))    # чт 13:40 NY — ещё торгуется
+        self.assertFalse(market_open(ts("2026-12-24 18:50")))   # чт 13:50 NY — раннее закрытие перед Рождеством
+        self.assertFalse(market_open(ts("2026-12-25 15:00")))   # Рождество
+        self.assertEqual(next_open(ts("2026-12-24 18:50")), ts("2026-12-27 23:00"))  # пт 25.12 закрыт → вс 18:00 NY
+        self.assertTrue(market_open(ts("2026-12-31 15:00")))    # 31.12 — обычный день
+        self.assertFalse(market_open(ts("2027-01-01 15:00")))   # Новый год
+        self.assertEqual(next_open(ts("2026-12-31 22:30")), ts("2027-01-03 23:00"))  # 1.01 пятница → вс
+        self.assertFalse(market_open(ts("2030-01-01 15:00")))   # вт 1.01 закрыт до 18:00 NY
+        self.assertEqual(next_open(ts("2030-01-01 15:00")), ts("2030-01-01 23:00"))
+        self.assertTrue(market_open(ts("2030-01-01 23:30")))
+        self.assertTrue(drawable("Статистика за неделю") and drawable("Weekly stats"))
+        self.assertFalse(drawable("साप्ताहिक आँकड़े") or drawable("إحصائيات الأسبوع"))
+
     def test_tick_makes_no_requests_on_weekend(self):
         class Boom(Replay):
             async def price(self):

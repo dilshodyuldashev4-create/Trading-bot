@@ -1647,13 +1647,13 @@ class App:
                 month = await self.usdt_price_for(chat_id)
                 offer += t(lang, "usdt_plans_head")
                 rows = []
-                for months, pd in plans:
-                    price = usdt.plan_price(month, months, pd)
+                for months, disc_pct in plans:
+                    price = usdt.plan_price(month, months, disc_pct)
                     per = f"{price / months:g}"
-                    offer += t(lang, "usdt_plan_line" if pd else "usdt_plan_line1", months=months, price=f"{price:g}",
-                               pct=f"{pd:g}", per=per)
-                    rows.append([_btn(t(lang, "usdt_plan_btn" if pd else "usdt_plan_btn1", months=months,
-                                        price=f"{price:g}", pct=f"{pd:g}"), f"{cb_base}:{months}")])
+                    offer += t(lang, "usdt_plan_line" if disc_pct else "usdt_plan_line1", months=months, price=f"{price:g}",
+                               pct=f"{disc_pct:g}", per=per)
+                    rows.append([_btn(t(lang, "usdt_plan_btn" if disc_pct else "usdt_plan_btn1", months=months,
+                                        price=f"{price:g}", pct=f"{disc_pct:g}"), f"{cb_base}:{months}")])
             await self.bot.send_message(chat_id, offer, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
 
     @staticmethod

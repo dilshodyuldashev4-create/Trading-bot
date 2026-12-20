@@ -11,6 +11,8 @@ from pathlib import Path
 
 from .tg_safe import is_stale_query
 
+log = logging.getLogger(__name__)
+
 
 # короткие обрывы связи сервера с Telegram: aiogram сам переподключается, админу о каждом — не пишем
 NET_ERRORS = ("TelegramNetworkError", "TelegramServerError", "ClientConnectorError", "ServerDisconnectedError")
