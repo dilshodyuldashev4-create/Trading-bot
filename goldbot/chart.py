@@ -85,6 +85,12 @@ STATS_LABELS = {
 STATS_LABELS.update({c: {**STATS_LABELS["en"], **m.IMG_STATS} for c, m in LOCALES.items() if hasattr(m, "IMG_STATS")})
 
 
+def drawable(text: str) -> bool:
+    """Шрифт картинок (DejaVu) рисует латиницу и кириллицу, но не деванагари (хинди), а арабское письмо
+    (арабский, фарси, урду) matplotlib не соединяет и пишет слева направо — такие подписи на картинке не ставим."""
+    return not any(0x0590 <= ord(ch) <= 0x0DFF or 0xFB1D <= ord(ch) <= 0xFEFF for ch in text)
+
+
 def render_stats(rows: list[dict], lang: str = "ru", tz: str = "UTC", pip: float = 0.10,
                  last: int = 10, title: str | None = None) -> bytes:
     """Картинка-отчёт: карточки (сигналы, винрейт, TP/SL, итог), кривая результата, таблица последних сделок.
@@ -109,7 +115,7 @@ def render_stats(rows: list[dict], lang: str = "ru", tz: str = "UTC", pip: float
 
     fig = plt.figure(figsize=(10, 11.5), facecolor=BG)
     fig.text(0.05, 0.965, "XAUUSD", color=GOLD, fontsize=26, fontweight="bold", va="top")
-    fig.text(0.05, 0.925, title or L["title"], color=TXT, fontsize=15, va="top")
+    fig.text(0.05, 0.925, title if title and drawable(title) else L["title"], color=TXT, fontsize=15, va="top")
     fig.text(0.95, 0.955, datetime.now(ZoneInfo(tz)).strftime("%d.%m.%Y %H:%M"), color=MUTED,
              fontsize=11, ha="right", va="top")
 

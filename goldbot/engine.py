@@ -66,32 +66,47 @@ OnLate = Callable[[dict, float, float], Awaitable[None]]  # сигнал, цен
 OnPartial = Callable[[dict, float], Awaitable[None]]       # сигнал, цена: часть прибыли зафиксирована
 
 
-def market_open(now: pd.Timestamp) -> bool:
-    """Рынок золота: с вс 18:00 до пт 17:00 по Нью-Йорку, ежедневный перерыв 17:00–18:00.
+# праздники, когда золото у брокеров не торгуется (по Нью-Йорку): 24.12 закрытие в 13:45, 25.12 и 1.01 — весь день
+# до 18:00, 31.12 — без вечерней сессии (её свечи — уже 1.01 по времени сервера). Источник: oanda.com — Gold 24.12
+# до 19:44 CET, 25.12 и 1.01 торговли нет. В эти часы бот не опрашивает рынок,
+# не шлёт админу «рынок не проверяется» и сообщает подписчикам, что рынок закрыт.
+HOLIDAY_CLOSED = {(12, 24): (13 * 60 + 45, 24 * 60), (12, 25): (0, 18 * 60),
+                  (12, 31): (17 * 60, 24 * 60), (1, 1): (0, 18 * 60)}
 
-    Пока рынок закрыт (выходные, перерыв), котировки не запрашиваем — экономим лимит API.
+
+def holiday_closed(now: pd.Timestamp) -> bool:
+    """Праздничное закрытие рынка золота (HOLIDAY_CLOSED)."""
+    ny = (now if now.tzinfo else now.tz_localize("UTC")).tz_convert("America/New_York")
+    win = HOLIDAY_CLOSED.get((ny.month, ny.day))
+    return win is not None and win[0] <= ny.hour * 60 + ny.minute < win[1]
+
+
+def market_open(now: pd.Timestamp) -> bool:
+    """Рынок золота: с вс 18:00 до пт 17:00 по Нью-Йорку, ежедневный перерыв 17:00–18:00, праздники (HOLIDAY_CLOSED).
+
+    Пока рынок закрыт (выходные, перерыв, праздник), котировки не запрашиваем — экономим лимит API.
     """
     ny = (now if now.tzinfo else now.tz_localize("UTC")).tz_convert("America/New_York")
     wd, h = ny.weekday(), ny.hour  # пн=0 … вс=6
     if wd == 5:                      # суббота
         return False
     if wd == 6:                      # воскресенье — открытие в 18:00
-        return h >= 18
+        return h >= 18 and not holiday_closed(now)
     if wd == 4 and h >= 17:          # пятница после 17:00
         return False
-    return h != 17                   # ежедневный перерыв 17:00–18:00
+    return h != 17 and not holiday_closed(now)   # ежедневный перерыв 17:00–18:00
 
 
 def next_open(now: pd.Timestamp) -> pd.Timestamp:
-    """Когда рынок откроется снова (вызывать, когда он закрыт): 18:00 по Нью-Йорку сегодня или в воскресенье."""
+    """Когда рынок откроется снова (вызывать, когда он закрыт): ближайшие 18:00 по Нью-Йорку, когда рынок открыт
+    (сегодня, в воскресенье или после праздника)."""
     ny = (now if now.tzinfo else now.tz_localize("UTC")).tz_convert("America/New_York")
     day = ny.normalize()
-    if ny.weekday() == 4 and ny.hour >= 17:
-        day += pd.Timedelta(days=2)          # пятница вечером → воскресенье
-    elif ny.weekday() == 5:
-        day += pd.Timedelta(days=1)          # суббота → воскресенье
-    elif ny.hour >= 18:
-        day += pd.Timedelta(days=1)
+    for _ in range(8):
+        at = day.replace(hour=18)
+        if at > ny and market_open(at):
+            return at.tz_convert("UTC")
+        day = (day + pd.Timedelta(days=1)).normalize()
     return day.replace(hour=18).tz_convert("UTC")
 
 
