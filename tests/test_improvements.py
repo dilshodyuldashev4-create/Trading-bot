@@ -78,6 +78,16 @@ class AdxAndConfluenceTests(unittest.TestCase):
         self.assertEqual(w["liq_m15"], 0.6)
         self.assertNotIn("fvg_m15", w)                                  # нет в списке — × 1
 
+    def test_profit7_defaults(self):
+        # reports/profit7_research.md: pdl и повторный вход ×1.5, тейк 4R у amd, подтверждение × 2
+        from goldbot.config import Config
+        c = Config()
+        self.assertEqual(c.strategy_risk["pdl"], 1.5)
+        self.assertEqual(c.strategy_risk["re"], 1.5)
+        self.assertIn("amd", c.trend_tp_keys)
+        self.assertEqual(c.confirm_size, 2.0)
+        self.assertEqual(c.size_cap, 1.5)                               # потолок риска сделки не меняли
+
 
 class PropOnlySignalsTests(unittest.TestCase):
     def test_prop_only_hidden_from_public_stats(self):

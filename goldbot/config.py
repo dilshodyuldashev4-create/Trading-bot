@@ -57,10 +57,11 @@ class Config:
     partial_pct: float = float(os.getenv("PARTIAL_PCT", "50"))
     final_tp_r: float = float(os.getenv("FINAL_TP_R", "3"))
     # трендовые стратегии (reports/edge_research.md): тейк остатка — TREND_TP_R стопов вместо FINAL_TP_R
-    # (тренд у них часто идёт дальше 3R). Проп-счета не меняются: там свой тейк PROP_TP_R. 0 — как у всех
+    # (тренд у них часто идёт дальше 3R). amd — с 22.12.2026 (reports/profit7_research.md).
+    # Проп-счета не меняются: там свой тейк PROP_TP_R. 0 — как у всех
     trend_tp_r: float = float(os.getenv("TREND_TP_R", "4"))
     trend_tp_keys: tuple[str, ...] = tuple(x.strip() for x in os.getenv(
-        "TREND_TP_KEYS", "squeeze,donchian_h1,days5,kama_h4,klinger_h4").split(",") if x.strip())
+        "TREND_TP_KEYS", "squeeze,donchian_h1,days5,kama_h4,klinger_h4,amd").split(",") if x.strip())
     # 1 — закрывать сделку в прибыли, когда стратегия бота даёт сигнал в обратную сторону (разворот)
     reversal_close: bool = os.getenv("REVERSAL_CLOSE", "1") not in ("0", "false", "no", "")
     reversal_min_pips: float = float(os.getenv("REVERSAL_MIN_PIPS", "10"))
@@ -84,17 +85,19 @@ class Config:
     # Обычные счета и лот в сигнале; проп-счета — как раньше. Нет объёма в свечах — × 1. VOLUME_BARS=0 — выключено
     # вес риска по стратегиям (reports/edge2_research.md): у стратегий с большей прибылью на сделку лот больше,
     # у слабых — меньше, в среднем риск тот же. Обычные счета и лот в сигнале; проп-счета — как раньше.
+    # pdl и повторный вход re ×1.5 — с 22.12.2026 (reports/profit7_research.md)
     # «ключ:множитель» через запятую, кого нет в списке — × 1; пусто — выключено
     strategy_risk: dict[str, float] = field(default_factory=lambda: {
         k.strip(): float(v) for k, v in (x.split(":") for x in os.getenv(
             "STRATEGY_RISK", "squeeze:1.5,donchian_h1:1.5,days5:1.5,amd:1.5,kama_h4:1.5,klinger_h4:1.5,"
-                             "asia:0.6,liq_m15:0.6,donchian:0.6").split(",") if ":" in x)})
+                             "pdl:1.5,re:1.5,asia:0.6,liq_m15:0.6,donchian:0.6").split(",") if ":" in x)})
     # потолок множителя лота (согласие × объём × вес стратегии): не больше SIZE_CAP % риска при базовом 1 %
     # (reports/trade_0112_research.md: ×1.5 — худший день −6.7 % вместо −9.1 %, прибыль +675 % вместо +884 %); 0 — без потолка
     size_cap: float = float(os.getenv("SIZE_CAP", "1.5"))
     # рынок подтвердил направление (reports/profit6_research.md): в ту же сторону открыта сделка в прибыли ≥ CONFIRM_R
-    # её стопа — лот нового сигнала × CONFIRM_SIZE (потолок SIZE_CAP тот же). +823 % против +781 %. 1 — выключить
-    confirm_size: float = float(os.getenv("CONFIRM_SIZE", "1.5"))
+    # её стопа — лот нового сигнала × CONFIRM_SIZE (потолок SIZE_CAP тот же). +823 % против +781 %; × 2 вместо × 1.5 —
+    # с 22.12.2026 (reports/profit7_research.md). 1 — выключить
+    confirm_size: float = float(os.getenv("CONFIRM_SIZE", "2"))
     confirm_r: float = float(os.getenv("CONFIRM_R", "1.0"))
     # повторный вход после выноса стопа (reports/reentry_research.md): стоп, а закрытие M15 в течение REENTRY_BARS
     # свечей вернулось за уровень стопа — сигнал в ту же сторону. 0 — выключить
