@@ -51,6 +51,7 @@ from .data import PIP
 from .lots import fmt_usd, lot_for, money, parse_capital
 from .market import Failover, make_provider
 from .ai_brain import AIBrain, report as ai_brain_report
+from .ai_trader import AITrader, load_ideas as ai_trader_ideas, report as ai_trader_report
 from .news import NewsService
 from .results import WIN, move_pips, part_pips, signal_pips, signal_r, tp1_move_pips
 from .health import TG_FILE_LIMIT, AlertHandler, Watch, backup_db, export_db, market_stalled, stall_reason
@@ -507,6 +508,10 @@ class App:
         self.engine.news_bias = self.news.bias       # строка о фоне новостей в сигнале
         if config.ai_brain:   # ИИ-мозг в теневом режиме: только оценивает сигналы, торговлю не меняет
             self.engine.ai_brain = AIBrain(config.ai_brain_model)
+        # ИИ-трейдер: Claude сам даёт виртуальные сделки только админу (подписчиков и счета не трогает)
+        self.ai_trader = (AITrader(self.engine, self.db, config.ai_trader_model, self.tell_admins,
+                                   config.ai_trader_min, trial_days=config.ai_trader_trial_days)
+                          if config.ai_trader else None)
         self.engine.news_close_min = config.news_close_min
         self.engine.on_news_close = self.broadcast_news_close
         self.engine.news_block = config.news_filter  # блокировать сигнал против сильного фона
@@ -3377,6 +3382,7 @@ class App:
                                        "/exportdb — свежая копия базы файлом\n"
                                        "/real week|month|all — настоящий итог автоторговли у брокера и проскальзывание\n"
                                        "/aibrain — ИИ-мозг: что ИИ взял бы и что пропустил бы (теневой режим)\n"
+                                       "/aitrader — ИИ-трейдер: виртуальные сделки Claude и их итог (on/off)\n"
                                        "/feed — откуда сейчас берутся цены (брокер или запасной источник)\n"
                                        "/channel — Telegram-канал: подключение, язык постов, тестовый пост")
             await c.answer()
@@ -3674,6 +3680,30 @@ class App:
             state = "включён" if self.engine.ai_brain is not None else "выключен (AI_BRAIN=0)"
             text += (f"\n\nИИ-мозг {state}, модель {html.escape(config.ai_brain_model)}. "
                      f"Потрачено токенов: {tin:,} на входе и {tout:,} на выходе.".replace(",", " "))
+            await m.answer(text[:4000])
+
+        @r.message(Command("aitrader"))
+        async def aitrader_cmd(m: Message):
+            """Админу: итоги виртуальных сделок ИИ-трейдера; /aitrader on|off — включить или выключить."""
+            if not self.is_admin(m.from_user.id):
+                return
+            if self.ai_trader is None:
+                await m.answer("🤖 ИИ-трейдер выключен в настройках (AI_TRADER=0 в .env).")
+                return
+            arg = (m.text or "").split(maxsplit=1)[1:]
+            if arg and arg[0].strip().lower() in ("on", "off"):
+                await self.db.set_kv("ai_trader_off", "1" if arg[0].strip().lower() == "off" else "0")
+            text = ai_trader_report(await self.db.ai_trade_rows(), await self.db.ai_call_stats(),
+                                    config.ai_trader_model, await self.ai_trader.enabled(),
+                                    await ai_trader_ideas(self.db))
+            start = await self.db.get_kv("ai_trader_start")
+            if start and config.ai_trader_trial_days > 0:
+                day = (pd.Timestamp.now(tz="UTC") - pd.Timestamp(start)).days + 1
+                text += (f"\n🗓 Испытательный срок: день {min(day, config.ai_trader_trial_days)} из "
+                         f"{config.ai_trader_trial_days}" + (" — закончен, итог отправлен." if await self.db.get_kv(
+                             "ai_trader_trial_done") else "."))
+            if not ai_status.usable():
+                text += "\n\n⚠️ Сейчас ИИ не работает: пустой баланс Anthropic или нет ключа. Пополните баланс — начнёт сам."
             await m.answer(text[:4000])
 
         @r.message(Command("site"))
@@ -4931,6 +4961,8 @@ class App:
             asyncio.create_task(self.ai_status_loop()),
             asyncio.create_task(self.funnel_remind_loop()),
         ]
+        if self.ai_trader:
+            tasks.append(asyncio.create_task(self.ai_trader.loop()))
         if self.webapp:
             tasks.append(asyncio.create_task(self.webapp.loop()))
         try:
