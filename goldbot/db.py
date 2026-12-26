@@ -162,6 +162,30 @@ CREATE TABLE IF NOT EXISTS ai_reviews (
     tokens_in INTEGER NOT NULL DEFAULT 0,
     tokens_out INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS ai_trades (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    direction INTEGER NOT NULL,
+    entry REAL NOT NULL,
+    sl REAL NOT NULL,
+    tp REAL NOT NULL,
+    confidence INTEGER NOT NULL DEFAULT 0,
+    reason TEXT,
+    details TEXT,
+    model TEXT,
+    status TEXT NOT NULL DEFAULT 'open',
+    closed_at TEXT,
+    exit REAL,
+    r REAL
+);
+CREATE TABLE IF NOT EXISTS ai_trader_calls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    action TEXT NOT NULL,
+    reason TEXT,
+    tokens_in INTEGER NOT NULL DEFAULT 0,
+    tokens_out INTEGER NOT NULL DEFAULT 0
+);
 """
 
 
@@ -633,6 +657,45 @@ class DB:
         cur = await self.conn.execute(
             "SELECT s.*, a.decision, a.confidence, a.reason, a.tokens_in, a.tokens_out "
             "FROM ai_reviews a JOIN signals s ON s.id=a.signal_id ORDER BY s.id DESC")
+        return [dict(r) for r in await cur.fetchall()]
+
+    # ── ИИ-трейдер (виртуальные сделки Claude) ───────────────────────────────
+    async def add_ai_call(self, action: str, reason: str, tokens_in: int = 0, tokens_out: int = 0) -> None:
+        await self.conn.execute(
+            "INSERT INTO ai_trader_calls (created_at, action, reason, tokens_in, tokens_out) VALUES (?,?,?,?,?)",
+            (_iso(now()), action, reason, int(tokens_in), int(tokens_out)))
+        await self.conn.commit()
+
+    async def ai_call_stats(self) -> dict:
+        """Сколько раз спросили Claude, сколько из них «ждать», и токены."""
+        cur = await self.conn.execute(
+            "SELECT COUNT(*), COALESCE(SUM(action='wait'),0), COALESCE(SUM(tokens_in),0), "
+            "COALESCE(SUM(tokens_out),0), MAX(created_at) FROM ai_trader_calls")
+        n, waits, tin, tout, last = await cur.fetchone()
+        return {"calls": n, "waits": waits, "tokens_in": tin, "tokens_out": tout, "last": last}
+
+    async def add_ai_trade(self, d: int, entry: float, sl: float, tp: float, confidence: int, reason: str,
+                           details: str, model: str, at: datetime | None = None) -> int:
+        cur = await self.conn.execute(
+            "INSERT INTO ai_trades (created_at, direction, entry, sl, tp, confidence, reason, details, model) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
+            (_iso(at or now()), int(d), float(entry), float(sl), float(tp), int(confidence), reason, details, model))
+        await self.conn.commit()
+        return cur.lastrowid
+
+    async def open_ai_trades(self) -> list[dict]:
+        cur = await self.conn.execute("SELECT * FROM ai_trades WHERE status='open' ORDER BY id")
+        return [dict(r) for r in await cur.fetchall()]
+
+    async def close_ai_trade(self, tid: int, status: str, exit_price: float, r: float) -> None:
+        await self.conn.execute(
+            "UPDATE ai_trades SET status=?, closed_at=?, exit=?, r=? WHERE id=? AND status='open'",
+            (status, _iso(now()), float(exit_price), float(r), tid))
+        await self.conn.commit()
+
+    async def ai_trade_rows(self, limit: int = 1000) -> list[dict]:
+        """ИИ-сделки от новых к старым."""
+        cur = await self.conn.execute("SELECT * FROM ai_trades ORDER BY id DESC LIMIT ?", (limit,))
         return [dict(r) for r in await cur.fetchall()]
 
     async def get_signal(self, sid: int) -> dict | None:

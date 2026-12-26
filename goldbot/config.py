@@ -206,6 +206,15 @@ class Config:
     # итоги — /aibrain у админа. AI_BRAIN=0 — выключить. AI_BRAIN_MODEL — модель (пусто — ANTHROPIC_MODEL)
     ai_brain: bool = os.getenv("AI_BRAIN", "1") not in ("0", "false", "no", "")
     ai_brain_model: str = os.getenv("AI_BRAIN_MODEL", "").strip() or os.getenv("ANTHROPIC_MODEL", "claude-opus-5-5")
+    # ИИ-трейдер (виртуальные сделки): Claude раз в AI_TRADER_MIN минут, пока рынок открыт и нет его открытой сделки,
+    # сам смотрит график и новости и решает — BUY, SELL или ждать, со своим стопом и тейком. Сделки виртуальные:
+    # сообщения только админу, бот сам считает итог (/aitrader). Подписчиков, автоторговлю и проп НЕ трогает.
+    # AI_TRADER=0 — выключить (или /aitrader off). AI_TRADER_MODEL — модель (пусто — ANTHROPIC_MODEL)
+    ai_trader: bool = os.getenv("AI_TRADER", "1") not in ("0", "false", "no", "")
+    ai_trader_model: str = os.getenv("AI_TRADER_MODEL", "").strip() or os.getenv("ANTHROPIC_MODEL", "claude-opus-5-5")
+    ai_trader_min: int = int(os.getenv("AI_TRADER_MIN", "60"))
+    # испытательный срок: через столько дней после первого ответа Claude — итог админу (0 — без итога)
+    ai_trader_trial_days: int = int(os.getenv("AI_TRADER_TRIAL_DAYS", "30"))
     # разбор графика по скриншоту (Claude): сколько разборов в день бесплатно у подписчика (админам без лимита);
     # 0 — выключить
     chart_ai_daily: int = int(os.getenv("CHART_AI_DAILY", "3"))
