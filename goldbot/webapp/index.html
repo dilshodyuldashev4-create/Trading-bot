@@ -15,7 +15,7 @@
   --line:rgba(255,215,120,.14); --line2:rgba(255,255,255,.08);
   --text:#f4f1e8; --muted:#8f97a8; --dim:#5d6578;
   --gold1:#fff4c9; --gold2:rgb(var(--acc)); --gold3:rgb(var(--acc2)); --gold4:rgb(var(--acc3));
-  --green:#3ee09a; --red:#ff5d73; --blue:#62a8ff;
+  --green:#3ee09a; --red:#ff5d73; --blue:#62a8ff; --track:rgba(255,255,255,.07); --hair:rgba(255,255,255,.14); --empty:rgba(255,255,255,.05); --on-acc:#1b1404;
   --acc:247 212 107; --acc2:226 169 48; --acc3:166 109 16; --ink:#2b1d03;
   --gold:linear-gradient(135deg,var(--gold1) 0%,var(--gold2) 30%,var(--gold3) 65%,var(--gold4) 100%);
   --r:22px; --safe-b:env(safe-area-inset-bottom,0px);
@@ -115,11 +115,11 @@ input{font:inherit;color:inherit}
 .seg{display:flex;background:var(--card);border:1px solid var(--line2);border-radius:14px;padding:4px;gap:4px}
 .seg button{flex:1;padding:9px 4px;border-radius:10px;font-size:13px;font-weight:700;color:var(--muted);transition:.25s}
 .seg.langs{flex-wrap:wrap}.seg.langs button{flex:1 0 30%}
-.seg button.on{background:var(--gold);color:#1b1404;box-shadow:0 4px 16px rgb(var(--acc2) / .33)}
+.seg button.on{background:var(--gold);color:var(--on-acc);box-shadow:0 4px 16px rgb(var(--acc2) / .33)}
 .chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
 .chips::-webkit-scrollbar{display:none}
 .chips button{padding:8px 14px;border-radius:999px;font-size:13px;font-weight:700;background:var(--card);border:1px solid var(--line2);color:var(--muted);white-space:nowrap;transition:.2s}
-.chips button.on{color:#1b1404;background:var(--gold);border-color:transparent}
+.chips button.on{color:var(--on-acc);background:var(--gold);border-color:transparent}
 
 /* график */
 .chart{position:relative;height:190px;margin:6px -6px 0;touch-action:pan-y}
@@ -167,7 +167,7 @@ input{font:inherit;color:inherit}
 
 /* кнопки */
 .btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:15px;border-radius:16px;font-weight:800;font-size:15px;
-  background:var(--gold);color:#1b1404;box-shadow:0 8px 28px rgb(var(--acc2) / .27),inset 0 1px 0 #fff8;transition:transform .15s,filter .2s;position:relative;overflow:hidden}
+  background:var(--gold);color:var(--on-acc);box-shadow:0 8px 28px rgb(var(--acc2) / .27),inset 0 1px 0 #fff8;transition:transform .15s,filter .2s;position:relative;overflow:hidden}
 .btn::after{content:"";position:absolute;top:0;left:-60%;width:40%;height:100%;background:linear-gradient(100deg,transparent,#ffffff88,transparent);animation:shine 3.2s infinite}
 @keyframes shine{0%{left:-60%}60%,100%{left:130%}}
 .btn:active{transform:scale(.97)}
@@ -177,7 +177,7 @@ input{font:inherit;color:inherit}
 .btn[disabled]{filter:grayscale(.6) brightness(.7)}
 .btns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .mini{padding:8px 12px;border-radius:10px;font-size:12.5px;font-weight:700;background:var(--card2);border:1px solid var(--line2)}
-.mini.g{color:#1b1404;background:var(--gold);border-color:transparent}
+.mini.g{color:var(--on-acc);background:var(--gold);border-color:transparent}
 
 /* формы */
 .opt{display:block;width:100%;text-align:left;padding:14px;border-radius:16px;background:var(--card);border:1px solid var(--line2);margin-top:8px;transition:.2s}
@@ -240,7 +240,7 @@ a{color:var(--gold2)}
 .lcard:active{transform:scale(.98)}
 .lcard .ln{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;font-size:21px;flex:none;background:var(--card2);border:1px solid var(--line2);position:relative}
 .lcard.done .ln{background:linear-gradient(160deg,rgb(var(--acc) / .18),rgb(var(--acc3) / .13));border-color:rgb(var(--acc) / .33)}
-.lcard.done .ln::after{content:"✓";position:absolute;right:-5px;bottom:-5px;width:19px;height:19px;border-radius:50%;background:var(--gold);color:#1b1404;font-size:11px;font-weight:900;display:grid;place-items:center;box-shadow:0 0 0 2px var(--bg)}
+.lcard.done .ln::after{content:"✓";position:absolute;right:-5px;bottom:-5px;width:19px;height:19px;border-radius:50%;background:var(--gold);color:var(--on-acc);font-size:11px;font-weight:900;display:grid;place-items:center;box-shadow:0 0 0 2px var(--bg)}
 .lcard.next{border-color:rgb(var(--acc) / .53);box-shadow:0 0 0 3px rgb(var(--acc) / .09)}
 .lcard .ln.vn{font-size:16px;font-weight:900;color:var(--gold2,rgb(var(--acc)))}
 .lvl{display:flex;align-items:center;gap:8px;margin:20px 2px 2px;font-size:13px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
@@ -314,6 +314,69 @@ a{color:var(--gold2)}
 @keyframes fall{to{transform:translateY(105vh) rotate(720deg);opacity:.2}}
 .tvbox{height:280px;margin:0 -6px;border-radius:14px;overflow:hidden}
 #alertChips:empty{display:none}
+
+
+/* ── яркий вид (по умолчанию): светлый фон, сочный градиент фиолетовый → розовый → оранжевый ── */
+html[data-metal="bright"]{--bg:#f4f2ff;--bg2:#ffffff;--card:#f6f5ff;--card2:#ecebfb;--line:rgba(139,92,246,.22);--line2:rgba(40,30,110,.09);
+  --text:#1a1640;--muted:#625e85;--dim:#9a97b5;--green:#0aa572;--red:#e8335a;--blue:#3b82f6;
+  --gold1:#7c3aed;--gold2:#c026d3;--gold3:#f43f5e;--gold4:#fb923c;--acc:168 85 247;--acc2:236 72 153;--acc3:99 102 241;--ink:#ffffff;
+  --gold:linear-gradient(120deg,#6d5cff 0%,#b44cf5 35%,#f0449c 70%,#ff8a3d 100%);
+  --track:rgba(40,30,110,.08);--hair:rgba(40,30,110,.18);--empty:rgba(40,30,110,.06);--on-acc:#ffffff}
+html[data-metal="bright"] body{background:radial-gradient(120% 60% at 100% 0%,#ffe1f1 0%,transparent 60%),radial-gradient(90% 50% at 0% 30%,#dff3ff 0%,transparent 60%),radial-gradient(90% 60% at 100% 100%,#fff0d9 0%,transparent 60%),var(--bg);background-attachment:fixed}
+html[data-metal="bright"] .orb.a{background:radial-gradient(circle,#ff7ac6 0%,transparent 70%);opacity:.35}
+html[data-metal="bright"] .orb.b{background:radial-gradient(circle,#6ec8ff 0%,transparent 70%);opacity:.35}
+html[data-metal="bright"] .orb.c{background:radial-gradient(circle,#ffb35c 0%,transparent 70%);opacity:.35}
+html[data-metal="bright"] .grid{background-image:linear-gradient(rgba(120,90,240,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(120,90,240,.06) 1px,transparent 1px)}
+html[data-metal="bright"] .card{background:#fff;border-color:rgba(40,30,110,.06);backdrop-filter:none;-webkit-backdrop-filter:none;
+  box-shadow:0 1px 2px rgba(40,30,110,.06),0 12px 32px -12px rgba(80,50,180,.22)}
+html[data-metal="bright"] .card.gold{background:linear-gradient(160deg,#ffffff,#fbf6ff 60%,#fff4f8) padding-box,var(--gold) border-box;border:1.5px solid transparent}
+html[data-metal="bright"] .btn,html[data-metal="bright"] .seg button.on,html[data-metal="bright"] .chips button.on,html[data-metal="bright"] .mini.g{color:#fff;box-shadow:0 8px 22px -8px rgba(236,72,153,.6)}
+html[data-metal="bright"] .btn.ghost{color:var(--text);background:var(--card2);box-shadow:none}
+html[data-metal="bright"] .btn.red{background:#ffe9ee;box-shadow:none}
+html[data-metal="bright"] .nav{background:rgba(255,255,255,.88);border-color:rgba(40,30,110,.08);box-shadow:0 16px 40px -12px rgba(60,40,160,.35)}
+html[data-metal="bright"] .nav button{color:#a09cbc}
+html[data-metal="bright"] .nav button.on{color:#8b3cf0}
+html[data-metal="bright"] .nav button.on svg{filter:none}
+html[data-metal="bright"] .nav .ind{background:linear-gradient(135deg,rgba(124,58,237,.14),rgba(240,68,156,.14));box-shadow:none}
+html[data-metal="bright"] .sheet{background:#fff;border-color:rgba(40,30,110,.08)}
+html[data-metal="bright"] .sheet .grab{background:rgba(40,30,110,.15)}
+html[data-metal="bright"] .toast,html[data-metal="bright"] .tip{background:#fff;color:var(--text);border-color:rgba(40,30,110,.1)}
+html[data-metal="bright"] .splash{background:var(--bg)}
+html[data-metal="bright"] .lp,html[data-metal="bright"] .ll li{color:#2d2a55}
+html[data-metal="bright"] .callout.tip,html[data-metal="bright"] .callout.vhint{background:#f5efff;border-color:#e2d4ff;color:#3b2a74}
+html[data-metal="bright"] .callout.warn{background:#fff0f3;border-color:#ffd0da;color:#7a1f35}
+html[data-metal="bright"] .ex,html[data-metal="bright"] .pl{background:#faf9ff}
+html[data-metal="bright"] .calc .res{background:linear-gradient(160deg,#f6f0ff,#fff1f7)}
+html[data-metal="bright"] .avatar{color:#8b3cf0}
+html[data-metal="bright"] .toggle .sw{background:rgba(40,30,110,.15)}
+html[data-metal="bright"] .bar{background:var(--track)}
+html[data-metal="bright"] .lane .tk{background:var(--track)}
+html[data-metal="bright"] .lane .tk i{background:rgba(168,85,247,.22)}
+html[data-metal="bright"] .needle{background:var(--text);box-shadow:none}
+html[data-metal="bright"] .needle::before{background:var(--text)}
+html[data-metal="bright"] .heat button{background:var(--empty)}
+html[data-metal="bright"] .heat button.sel{outline-color:#7c3aed}
+html[data-metal="bright"] .side.buy{background:#dcfaee}
+html[data-metal="bright"] .side.sell{background:#ffe5eb}
+html[data-metal="bright"] .res.win{background:#dcfaee}html[data-metal="bright"] .res.loss{background:#ffe5eb}
+html[data-metal="bright"] .chip.ok{background:#dcfaee;border-color:#b7f0d8}
+html[data-metal="bright"] .chip.warn{color:#a21caf;background:#fbe8ff;border-color:#f2c8fb}
+html[data-metal="bright"] .ptag{color:#a21caf;background:#fbe8ff;border-color:#f2c8fb}
+html[data-metal="bright"] .ptag.reg{color:#2563eb;background:#e6efff;border-color:#c9dbff}
+html[data-metal="bright"] .lvlname{color:#fff}
+/* карточка цены: сочный градиент, белые цифры */
+html[data-metal="bright"] .ingot{background:linear-gradient(135deg,#ffffff,#ffd6ec 40%,#ffe4c7);box-shadow:0 30px 60px -26px rgba(236,72,153,.75),0 12px 26px -14px rgba(90,50,200,.5)}
+html[data-metal="bright"] .ing-face{background:linear-gradient(125deg,#6d5cff 0%,#b44cf5 38%,#f0449c 72%,#ff8a3d 110%);box-shadow:inset 0 1px 1px rgba(255,255,255,.5),inset 0 -6px 18px rgba(80,0,90,.2)}
+html[data-metal="bright"] .ing-face::before{box-shadow:none;inset:auto -30% -60% auto;width:220px;height:220px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.28),transparent 65%)}
+html[data-metal="bright"] .stamp{color:#fff;opacity:.85;text-shadow:none}
+html[data-metal="bright"] .odo{color:#fff;text-shadow:0 4px 18px rgba(60,0,80,.25)}
+html[data-metal="bright"] .mkt,html[data-metal="bright"] .chg{background:rgba(255,255,255,.22);box-shadow:inset 0 0 0 1px rgba(255,255,255,.3);color:#fff}
+html[data-metal="bright"] .chg.up,html[data-metal="bright"] .chg.down{color:#fff}
+html[data-metal="bright"] .mkt i{background:rgba(255,255,255,.6)}
+html[data-metal="bright"] .mkt.on i{background:#5dffb4}
+html[data-metal="bright"] .ing-spark{opacity:.45}
+html[data-metal="bright"] .ing-spark path{stroke:#fff}
+html[data-metal="bright"] .sheen{mix-blend-mode:overlay}
 
 /* ── слиток: главная карточка с ценой ── */
 .hi{margin:2px 2px 12px;font-size:20px;font-weight:800;letter-spacing:-.01em}
@@ -395,7 +458,7 @@ a{color:var(--gold2)}
 .lvlcard{display:flex;align-items:center;gap:16px}
 .lvlcard .who{min-width:0;flex:1}
 .lvlname{display:inline-flex;align-items:center;gap:6px;margin-top:6px;font-size:12.5px;font-weight:800;padding:4px 10px;border-radius:999px;color:var(--ink);background:var(--gold)}
-.metals{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.metals{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
 .metal{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 6px;border-radius:16px;background:var(--card);border:1px solid var(--line2);font-size:13px;font-weight:700;color:var(--muted)}
 .metal i{width:54px;height:30px;border-radius:7px;box-shadow:inset 0 1px 1px rgba(255,255,255,.8),inset 0 -2px 4px rgba(0,0,0,.3),0 6px 16px -6px #000}
 .metal.on{color:var(--text);border-color:rgb(var(--acc) / .8);box-shadow:0 0 0 3px rgb(var(--acc) / .15)}
@@ -450,16 +513,20 @@ let learnDone = new Set(), lesson = null, quiz = {}, calcS = null, learnTab = "t
 
 /* ── металл оформления ── */
 const METALS = {
+  bright: { g1: "#8b5cf6", acc: "#d946ef", g3: "#f97316", stamp: "XAU · GOLD SPOT" },
   gold: { g1: "#fff4c9", acc: "#f7d46b", g3: "#e2a930", stamp: "FINE GOLD 999.9" },
   platinum: { g1: "#ffffff", acc: "#e3e8ef", g3: "#a7b0bd", stamp: "PLATINUM 999.5" },
   rose: { g1: "#fff0ea", acc: "#f5c0ad", g3: "#d98c74", stamp: "ROSE GOLD 750" },
 };
-let metal = "gold";
+let metal = "bright";
+const cssVar = k => getComputedStyle(document.documentElement).getPropertyValue(k).trim();
+function tgColors() { const bg = cssVar("--bg"); try { tg.setHeaderColor(bg); tg.setBackgroundColor(bg); tg.setBottomBarColor && tg.setBottomBarColor(bg); } catch (e) {} const m = document.querySelector('meta[name="color-scheme"]'); if (m) m.content = metal === "bright" ? "light" : "dark"; }
 const accHex = () => (METALS[metal] || METALS.gold).acc;
 function setMetal(m, save) {
-  if (!METALS[m]) m = "gold";
+  if (!METALS[m]) m = "bright";
   metal = m;
   if (m === "gold") document.documentElement.removeAttribute("data-metal"); else document.documentElement.dataset.metal = m;
+  if (tg) tgColors();
   if (!save) return;
   try { localStorage.setItem("metal", m); } catch (e) {}
   const c = cloud(); if (c) try { c.setItem("metal", m, () => {}); } catch (e) {}
@@ -480,7 +547,7 @@ function avRing(size, stroke = 3) {
   const img = u.photo ? `<img class="avatar" style="width:${a}px;height:${a}px;border:0" src="${esc(u.photo)}" alt="">`
     : `<div class="avatar" style="width:${a}px;height:${a}px;border:0;font-size:${Math.round(a * .42)}px">${esc(name.slice(0, 1).toUpperCase())}</div>`;
   return `<div class="av-ring" style="width:${size}px;height:${size}px">${img}<svg width="${size}" height="${size}">
-    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="${stroke}"/>
+    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" style="stroke:var(--track)" stroke-width="${stroke}"/>
     <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" style="stroke:var(--gold2)" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - Math.max(.03, L.f))}"/></svg></div>`;
 }
 
@@ -607,7 +674,7 @@ function ring(frac, size = 132, stroke = 11, label = "", sub = "") {
   const g = "rg" + (++uid), r = (size - stroke) / 2, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, frac || 0));
   return `<div class="ring" style="width:${size}px;height:${size}px"><svg width="${size}" height="${size}">
     <defs><linearGradient id="${g}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--gold1)"/><stop offset=".5" style="stop-color:var(--gold2)"/><stop offset="1" style="stop-color:var(--gold3)"/></linearGradient></defs>
-    <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="${stroke}"/>
+    <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" style="stroke:var(--track)" stroke-width="${stroke}"/>
     <circle class="p" cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="url(#${g})" stroke-width="${stroke}" stroke-linecap="round"
       stroke-dasharray="${c}" stroke-dashoffset="${c}" data-to="${c * (1 - f)}" style="filter:drop-shadow(0 0 6px rgb(var(--acc2) / .55))"/></svg>
     <div class="c"><b class="goldtxt num">${label}</b><em>${esc(sub)}</em></div></div>`;
@@ -634,7 +701,7 @@ function chart(pts, h = 190, id = "c") {
   return `<div class="chart" id="${id}" style="height:${h}px"><svg viewBox="0 0 ${W} ${h}" preserveAspectRatio="none">
     <defs><linearGradient id="gl${id}" x1="0" x2="1"><stop offset="0" style="stop-color:var(--gold3)"/><stop offset=".6" style="stop-color:var(--gold2)"/><stop offset="1" style="stop-color:var(--gold1)"/></linearGradient>
     <linearGradient id="ga${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" style="stop-color:var(--gold2);stop-opacity:.35"/><stop offset="1" style="stop-color:var(--gold2);stop-opacity:0"/></linearGradient></defs>
-    <line x1="0" x2="${W}" y1="${z}" y2="${z}" stroke="rgba(255,255,255,.14)" stroke-dasharray="4 5" vector-effect="non-scaling-stroke"/>
+    <line x1="0" x2="${W}" y1="${z}" y2="${z}" style="stroke:var(--hair)" stroke-dasharray="4 5" vector-effect="non-scaling-stroke"/>
     <path class="ar" d="${area}" fill="url(#ga${id})"/>
     <path class="ln draw" d="${d}" pathLength="1" stroke="url(#gl${id})"/>
     <line class="cur" x1="0" x2="0" y1="0" y2="${h}" stroke-width="1" vector-effect="non-scaling-stroke" style="opacity:0;stroke:rgb(var(--acc) / .4)"/>
@@ -797,13 +864,13 @@ async function initChart() {
   box.innerHTML = ""; tvLines = []; tvMarks = null;
   tv = L.createChart(box, {
     autoSize: true,
-    layout: { background: { type: "solid", color: "transparent" }, textColor: "#8f97a8", fontFamily: "JetBrains Mono, monospace", fontSize: 11, attributionLogo: true },
-    grid: { vertLines: { color: "rgba(255,255,255,.04)" }, horzLines: { color: "rgba(255,255,255,.04)" } },
-    rightPriceScale: { borderColor: "rgba(255,255,255,.08)" },
-    timeScale: { borderColor: "rgba(255,255,255,.08)", timeVisible: true, secondsVisible: false, rightOffset: 4 },
+    layout: { background: { type: "solid", color: "transparent" }, textColor: cssVar("--muted"), fontFamily: "JetBrains Mono, monospace", fontSize: 11, attributionLogo: true },
+    grid: { vertLines: { color: cssVar("--empty") }, horzLines: { color: cssVar("--empty") } },
+    rightPriceScale: { borderColor: cssVar("--line2") },
+    timeScale: { borderColor: cssVar("--line2"), timeVisible: true, secondsVisible: false, rightOffset: 4 },
     handleScroll: { vertTouchDrag: false },
   });
-  tvSeries = tv.addSeries(L.CandlestickSeries, { upColor: "#3ee09a", downColor: "#ff5d73", borderVisible: false, wickUpColor: "#3ee09a", wickDownColor: "#ff5d73",
+  tvSeries = tv.addSeries(L.CandlestickSeries, { upColor: cssVar("--green"), downColor: cssVar("--red"), borderVisible: false, wickUpColor: cssVar("--green"), wickDownColor: cssVar("--red"),
     priceFormat: { type: "price", precision: 2, minMove: 0.01 },
     // стоп, тейк и оповещения всегда в кадре
     autoscaleInfoProvider: orig => { const r = orig(); if (!r || !r.priceRange || !tvLevels.length) return r;
@@ -827,9 +894,9 @@ function drawLines() {
   const add = (price, color, title, style = 2) => tvLevels.push(price) && tvLines.push(tvSeries.createPriceLine({ price, color, title, lineWidth: 1, lineStyle: style, axisLabelVisible: true }));
   const marks = [], p = TF_SEC[tvTf], sh = tzShift(), first = tvBars.length ? tvBars[0].time : 0;
   for (const s of S.market.open) {
-    add(s.entry, accHex(), `#${s.id}`, 0); add(s.sl, "#ff5d73", "SL"); add(s.tp, "#3ee09a", "TP");
+    add(s.entry, accHex(), `#${s.id}`, 0); add(s.sl, cssVar("--red"), "SL"); add(s.tp, cssVar("--green"), "TP");
     const t = Math.floor(new Date(s.ts).getTime() / 1000 / p) * p + sh;
-    if (t >= first) marks.push({ time: t, position: s.dir === 1 ? "belowBar" : "aboveBar", color: s.dir === 1 ? "#3ee09a" : "#ff5d73", shape: s.dir === 1 ? "arrowUp" : "arrowDown", text: `#${s.id}` });
+    if (t >= first) marks.push({ time: t, position: s.dir === 1 ? "belowBar" : "aboveBar", color: cssVar(s.dir === 1 ? "--green" : "--red"), shape: s.dir === 1 ? "arrowUp" : "arrowDown", text: `#${s.id}` });
   }
   for (const a of S.market.alerts || []) add(a.price, "#62a8ff", "🔔", 1);
   marks.sort((a, b) => a.time - b.time);
@@ -911,7 +978,7 @@ function heatCard() {
     cells += `<button data-k="${k}" class="${k > today ? "fut" : ""}${k === today ? " today" : ""}"${bg ? ` style="background:${bg}"` : ""} aria-label="${k}"></button>`;
   }
   return `<div class="card"><h3>🗓 ${esc(tr("heat_title"))}</h3><div class="heat" id="heat">${cells}</div>
-    <div class="legend"><i style="background:rgba(255,93,115,.8)"></i><i style="background:rgba(255,93,115,.35)"></i><i style="background:rgba(255,255,255,.05)"></i><i style="background:rgba(62,224,154,.35)"></i><i style="background:rgba(62,224,154,.8)"></i></div>
+    <div class="legend"><i style="background:rgba(255,93,115,.8)"></i><i style="background:rgba(255,93,115,.35)"></i><i style="background:var(--empty)"></i><i style="background:rgba(62,224,154,.35)"></i><i style="background:rgba(62,224,154,.8)"></i></div>
     <div class="heatinfo" id="heatInfo">${esc(tr("heat_note"))}</div></div>`;
 }
 function wireHeat() {
@@ -1269,7 +1336,7 @@ function lessonView(id) {
 }
 function confetti() {
   const box = document.createElement("div"); box.className = "confetti";
-  const M = METALS[metal] || METALS.gold, col = [M.g1, M.acc, M.g3, "#3ee09a", "#ffffff"];
+  const M = METALS[metal] || METALS.bright, col = [M.g1, M.acc, M.g3, "#3ee09a", "#22d3ee", "#facc15"];
   for (let i = 0; i < 46; i++) { const c = document.createElement("i"); c.style.left = Math.random() * 100 + "%"; c.style.background = col[i % col.length]; c.style.animationDelay = Math.random() * .5 + "s"; c.style.animationDuration = 1.2 + Math.random() * 1.1 + "s"; box.appendChild(c); }
   document.body.appendChild(box); setTimeout(() => box.remove(), 2800);
 }
@@ -1377,7 +1444,7 @@ async function load() {
 }
 if (tg) {
   tg.ready(); tg.expand();
-  try { tg.setHeaderColor("#070a12"); tg.setBackgroundColor("#070a12"); tg.setBottomBarColor && tg.setBottomBarColor("#070a12"); } catch (e) {}
+  tgColors();
   try { tg.disableVerticalSwipes && tg.disableVerticalSwipes(); } catch (e) {}
 }
 /* ── золотая пыль на фоне: 34 искры, 30 кадров в секунду, стоит, когда приложение свёрнуто ── */
