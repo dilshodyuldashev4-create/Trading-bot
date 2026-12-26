@@ -9,6 +9,16 @@ services:
       # Mini App: бот сам берёт https-адрес у туннеля ниже и ставит кнопку приложения в меню
       - WEBAPP_TUNNEL=http://cloudflared:2000
 
+  # агент новых токенов (Solana, BNB Chain, Ethereum): только виртуальные покупки, денег и ключей кошелька не трогает.
+  # Отдельный контейнер: если он упадёт, бот по золоту работает дальше. Итог — /meme в боте.
+  memebot:
+    build: .
+    command: python -m memebot
+    env_file: .env
+    restart: always
+    volumes:
+      - ./botdata:/data
+
   # бесплатный https-туннель Cloudflare для приложения в Telegram (без домена и без открытых портов)
   cloudflared:
     image: cloudflare/cloudflared:2024.12.2
