@@ -431,3 +431,6 @@ TEXTS.update({'contest_head': '\n\n🏆 <b>Cuộc thi tháng</b>\nAi mời nhi�
  'contest_you': '\n\n👤 Bạn: hạng <b>{place}</b>, {n} bạn trong tháng.',
  'contest_won': '🏆 <b>Bạn đạt hạng {place} trong cuộc thi mời bạn!</b> Số bạn trong tháng: {n}. Cảm ơn!',
  'contest_off': 'Hiện không có cuộc thi.'})
+
+# мини-приложение: слиток, сессии, календарь сигналов, уровень, металл оформления
+WEBAPP.update({'chg_24h': '24 giờ', 'mkt_open': 'Thị trường mở', 'mkt_closed': 'Thị trường đóng', 'sess_title': 'Phiên giao dịch', 'sess_asia': 'Châu Á', 'sess_london': 'London', 'sess_ny': 'New York', 'sess_now': 'Hiện tại: {s}', 'sess_quiet': 'Giờ yên tĩnh giữa các phiên', 'sess_next': '{s} mở sau {t}', 'h_short': 'giờ', 'm_short': 'phút', 'to_tp': 'tới TP {p}', 'to_sl': 'tới SL {p}', 'heat_title': 'Lịch tín hiệu', 'heat_note': 'Mỗi ô là một ngày. Xanh: ngày có lãi, đỏ: ngày lỗ. Chạm vào một ngày.', 'heat_day': 'tín hiệu: {n}', 'heat_empty': 'không có tín hiệu đóng', 'theme_title': 'Kim loại giao diện', 'theme_gold': 'Vàng', 'theme_platinum': 'Bạch kim', 'theme_rose': 'Vàng hồng', 'lvl_0': 'Người mới', 'lvl_1': 'Học viên', 'lvl_2': 'Trader', 'lvl_3': 'Chuyên nghiệp', 'lvl_4': 'Bậc thầy', 'lvl_xp': '{n} XP', 'lvl_next': 'còn {n} XP tới “{lvl}”', 'lvl_max': 'Cấp cao nhất!', 'lvl_hint': 'Bài học +100 XP, video +50 XP'})
