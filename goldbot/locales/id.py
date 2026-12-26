@@ -431,3 +431,6 @@ TEXTS.update({'contest_head': '\n\n🏆 <b>Kontes bulan ini</b>\nYang mengundang
  'contest_you': '\n\n👤 Anda: peringkat <b>{place}</b>, {n} teman bulan ini.',
  'contest_won': '🏆 <b>Anda meraih peringkat {place} dalam kontes undangan!</b> Teman bulan ini: {n}. Terima kasih!',
  'contest_off': 'Saat ini tidak ada kontes.'})
+
+# мини-приложение: слиток, сессии, календарь сигналов, уровень, металл оформления
+WEBAPP.update({'chg_24h': '24 j', 'mkt_open': 'Pasar buka', 'mkt_closed': 'Pasar tutup', 'sess_title': 'Sesi trading', 'sess_asia': 'Asia', 'sess_london': 'London', 'sess_ny': 'New York', 'sess_now': 'Sekarang: {s}', 'sess_quiet': 'Jam sepi di antara sesi', 'sess_next': '{s} buka dalam {t}', 'h_short': 'j', 'm_short': 'mnt', 'to_tp': 'ke TP {p}', 'to_sl': 'ke SL {p}', 'heat_title': 'Kalender sinyal', 'heat_note': 'Setiap kotak satu hari. Hijau hari untung, merah hari rugi. Ketuk satu hari.', 'heat_day': 'sinyal: {n}', 'heat_empty': 'tidak ada sinyal ditutup', 'theme_title': 'Logam aplikasi', 'theme_gold': 'Emas', 'theme_platinum': 'Platinum', 'theme_rose': 'Emas mawar', 'lvl_0': 'Pemula', 'lvl_1': 'Pelajar', 'lvl_2': 'Trader', 'lvl_3': 'Pro', 'lvl_4': 'Master', 'lvl_xp': '{n} XP', 'lvl_next': '{n} XP lagi ke “{lvl}”', 'lvl_max': 'Level tertinggi!', 'lvl_hint': 'Pelajaran memberi +100 XP, video +50 XP'})

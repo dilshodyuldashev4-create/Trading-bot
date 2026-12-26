@@ -431,3 +431,6 @@ TEXTS.update({'contest_head': '\n\n🏆 <b>Ayın yarışması</b>\n{date} tarihi
  'contest_you': '\n\n👤 Siz: <b>{place}</b>. sıra, bu ay {n} arkadaş.',
  'contest_won': '🏆 <b>Davet yarışmasında {place}. oldunuz!</b> Bu ayki arkadaşlar: {n}. Teşekkürler!',
  'contest_off': 'Şu anda yarışma yok.'})
+
+# мини-приложение: слиток, сессии, календарь сигналов, уровень, металл оформления
+WEBAPP.update({'chg_24h': '24 sa', 'mkt_open': 'Piyasa açık', 'mkt_closed': 'Piyasa kapalı', 'sess_title': 'İşlem seansları', 'sess_asia': 'Asya', 'sess_london': 'Londra', 'sess_ny': 'New York', 'sess_now': 'Şimdi: {s}', 'sess_quiet': 'Seanslar arası sakin saatler', 'sess_next': '{s} {t} sonra açılır', 'h_short': 'sa', 'm_short': 'dk', 'to_tp': "TP'ye {p}", 'to_sl': "SL'ye {p}", 'heat_title': 'Sinyal takvimi', 'heat_note': 'Her kare bir gün. Yeşil kârlı gün, kırmızı zararlı gün. Bir güne dokunun.', 'heat_day': 'sinyal: {n}', 'heat_empty': 'kapanan sinyal yok', 'theme_title': 'Uygulama metali', 'theme_gold': 'Altın', 'theme_platinum': 'Platin', 'theme_rose': 'Rose altın', 'lvl_0': 'Acemi', 'lvl_1': 'Öğrenci', 'lvl_2': 'Trader', 'lvl_3': 'Profesyonel', 'lvl_4': 'Usta', 'lvl_xp': '{n} XP', 'lvl_next': '“{lvl}” için {n} XP kaldı', 'lvl_max': 'En üst seviye!', 'lvl_hint': 'Dersler +100 XP, videolar +50 XP verir'})

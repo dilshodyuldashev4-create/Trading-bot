@@ -431,3 +431,6 @@ TEXTS.update({'contest_head': '\n\n🏆 <b>Ayın müsabiqəsi</b>\n{date} tarixi
  'contest_you': '\n\n👤 Siz: <b>{place}</b>-ci yer, bu ay {n} dost.',
  'contest_won': '🏆 <b>Dəvət müsabiqəsində {place}-ci yeri tutdunuz!</b> Ay ərzində dostlar: {n}. Təşəkkürlər!',
  'contest_off': 'Hazırda müsabiqə keçirilmir.'})
+
+# мини-приложение: слиток, сессии, календарь сигналов, уровень, металл оформления
+WEBAPP.update({'chg_24h': '24 saat', 'mkt_open': 'Bazar açıqdır', 'mkt_closed': 'Bazar bağlıdır', 'sess_title': 'Ticarət sessiyaları', 'sess_asia': 'Asiya', 'sess_london': 'London', 'sess_ny': 'Nyu-York', 'sess_now': 'İndi: {s}', 'sess_quiet': 'Sessiyalar arası sakit saatlar', 'sess_next': '{s} {t} sonra açılır', 'h_short': 'saat', 'm_short': 'dəq', 'to_tp': 'TP-yə {p}', 'to_sl': 'SL-ə {p}', 'heat_title': 'Siqnal təqvimi', 'heat_note': 'Hər xana bir gündür. Yaşıl — mənfəətli gün, qırmızı — zərərli. Günə toxunun.', 'heat_day': 'siqnal: {n}', 'heat_empty': 'bağlanmış siqnal olmayıb', 'theme_title': 'Tətbiqin metalı', 'theme_gold': 'Qızıl', 'theme_platinum': 'Platin', 'theme_rose': 'Çəhrayı qızıl', 'lvl_0': 'Yeni başlayan', 'lvl_1': 'Şagird', 'lvl_2': 'Treyder', 'lvl_3': 'Peşəkar', 'lvl_4': 'Usta', 'lvl_xp': '{n} XP', 'lvl_next': '«{lvl}» üçün daha {n} XP', 'lvl_max': 'Ən yüksək səviyyə!', 'lvl_hint': 'Dərslər +100 XP, videolar +50 XP verir'})

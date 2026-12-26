@@ -431,3 +431,6 @@ TEXTS.update({'contest_head': "\n\n🏆 <b>Concours du mois</b>\nInvitez le plus
  'contest_you': '\n\n👤 Vous : place <b>{place}</b>, {n} amis ce mois-ci.',
  'contest_won': "🏆 <b>Vous êtes {place}e au concours d'invitations !</b> Amis ce mois-ci : {n}. Merci !",
  'contest_off': 'Aucun concours en ce moment.'})
+
+# мини-приложение: слиток, сессии, календарь сигналов, уровень, металл оформления
+WEBAPP.update({'chg_24h': '24 h', 'mkt_open': 'Marché ouvert', 'mkt_closed': 'Marché fermé', 'sess_title': 'Sessions de trading', 'sess_asia': 'Asie', 'sess_london': 'Londres', 'sess_ny': 'New York', 'sess_now': 'Maintenant : {s}', 'sess_quiet': 'Heures calmes entre les sessions', 'sess_next': '{s} ouvre dans {t}', 'h_short': 'h', 'm_short': 'min', 'to_tp': "jusqu'au TP {p}", 'to_sl': "jusqu'au SL {p}", 'heat_title': 'Calendrier des signaux', 'heat_note': 'Chaque case est un jour. Vert : jour gagnant, rouge : jour perdant. Touchez un jour.', 'heat_day': 'signaux : {n}', 'heat_empty': 'aucun signal clôturé', 'theme_title': "Métal de l'app", 'theme_gold': 'Or', 'theme_platinum': 'Platine', 'theme_rose': 'Or rose', 'lvl_0': 'Débutant', 'lvl_1': 'Élève', 'lvl_2': 'Trader', 'lvl_3': 'Pro', 'lvl_4': 'Maître', 'lvl_xp': '{n} XP', 'lvl_next': "encore {n} XP jusqu'à « {lvl} »", 'lvl_max': 'Niveau maximum !', 'lvl_hint': 'Les leçons donnent +100 XP, les vidéos +50 XP'})
