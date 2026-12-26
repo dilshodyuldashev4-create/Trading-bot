@@ -6,6 +6,7 @@ import csv
 import html
 import io
 import logging
+import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
@@ -3383,6 +3384,7 @@ class App:
                                        "/real week|month|all — настоящий итог автоторговли у брокера и проскальзывание\n"
                                        "/aibrain — ИИ-мозг: что ИИ взял бы и что пропустил бы (теневой режим)\n"
                                        "/aitrader — ИИ-трейдер: виртуальные сделки Claude и их итог (on/off)\n"
+                                       "/meme — агент новых токенов: виртуальные покупки и защита от обмана\n"
                                        "/feed — откуда сейчас берутся цены (брокер или запасной источник)\n"
                                        "/channel — Telegram-канал: подключение, язык постов, тестовый пост")
             await c.answer()
@@ -3705,6 +3707,19 @@ class App:
             if not ai_status.usable():
                 text += "\n\n⚠️ Сейчас ИИ не работает: пустой баланс Anthropic или нет ключа. Пополните баланс — начнёт сам."
             await m.answer(text[:4000])
+
+        @r.message(Command("meme"))
+        async def meme_cmd(m: Message):
+            """Админу: итог агента новых токенов (отдельный контейнер memebot, база рядом с базой бота)."""
+            if not self.is_admin(m.from_user.id):
+                return
+            path = os.getenv("MEME_DB") or str(Path(config.db_path).with_name("memebot.db"))
+            try:
+                from memebot.report import build_report
+                text = await asyncio.to_thread(build_report, path)
+            except Exception as e:  # noqa: BLE001 — агента может не быть в образе или база занята
+                text = f"🪙 Агент новых токенов недоступен: {html.escape(str(e))}"
+            await m.answer(text[:4000], disable_web_page_preview=True)
 
         @r.message(Command("site"))
         async def site_cmd(m: Message):
