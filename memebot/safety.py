@@ -4,6 +4,8 @@
 * быстрая проверка (секунды после запуска) — то, что видно сразу из кода токена: можно ли допечатать,
   заморозить, забрать токены у владельца, налог, чёрный список, пауза торговли; на BNB/ETH — пробная
   продажа (Honeypot.is) и проверка GoPlus;
+* проверка создателя (правило «dev») — сколько токенов этот кошелёк уже выпустил и чем они кончились
+  (RugCheck, своя база агента), отметки GoPlus о мошенничестве с адреса создателя, его доля;
 * полная проверка (через MEME_SAFE_DELAY_MIN минут) — плюс то, что видно только по торгам:
   у кого токены (один кошелёк или связанная группа), ликвидность и заперта ли она, были ли настоящие
   продажи, история создателя (прошлые обманные токены), проскальзывание пробной продажи.
@@ -242,6 +244,86 @@ def _common_full(sellers: int, liq: float | None, min_liq: float, sell_impact: f
         bad.append(f"ликвидность ${liq:,.0f} меньше ${min_liq:,.0f}".replace(",", " "))
     if sell_impact is not None and sell_impact > MAX_SELL_IMPACT:
         bad.append(f"пробная продажа теряет {sell_impact:.0f} %")
+    return bad
+
+
+# ---------------- создатель токена ----------------
+
+MAX_DEV_TOKENS = 2      # создатель выпустил больше 2 других токенов за 2 дня — конвейер, отказ
+DEAD_MCAP = 1000.0      # прошлый токен создателя стоит меньше $1000 — умер (бросили или вынули деньги)
+# отметки GoPlus о кошельке создателя (бесплатный address_security)
+ADDR_FLAGS = {
+    "honeypot_related_address": "связан с ловушками (honeypot)",
+    "number_of_malicious_contracts_created": "создавал вредные контракты",
+    "fake_token": "выпускал поддельные токены",
+    "phishing_activities": "фишинг",
+    "stealing_attack": "кражи",
+    "cybercrime": "киберпреступления",
+    "financial_crime": "финансовые преступления",
+    "money_laundering": "отмывание денег",
+    "blacklist_doubt": "в чёрных списках",
+    "sanctioned": "под санкциями",
+    "darkweb_transactions": "сделки в даркнете",
+    "blackmail_activities": "вымогательство",
+    "fake_kyc": "поддельная проверка личности",
+    "mixer": "прогоняет деньги через миксер",
+}
+# причины отказа прежних токенов, которые означают обман (а не просто «мало продавцов»)
+SCAM_WORDS = ("обман", "honeypot", "продажа не прошла", "ловушк", "допечатать", "заморозить", "забрать токены",
+              "остановить торговлю", "rugged", "вынули")
+
+
+def creator_of(chain: str, goplus: dict | None, rug: dict | None) -> str:
+    """Адрес создателя токена: на Solana — RugCheck (запасной — GoPlus), на BNB/ETH — GoPlus."""
+    g = goplus or {}
+    if chain == "solana":
+        c = (rug or {}).get("creator") or ""
+        if not c:
+            cr = g.get("creators") or []
+            c = (cr[0] or {}).get("address", "") if cr and isinstance(cr[0], dict) else ""
+        return c if c not in DEAD else ""
+    c = str(g.get("creator_address") or "").lower()
+    return c if c not in DEAD else ""
+
+
+def creator_share(chain: str, goplus: dict | None, rug: dict | None) -> float | None:
+    """Доля токенов у создателя, %. None — неизвестно."""
+    if chain == "solana":
+        return holders_solana(rug)[2] if rug else None
+    g = goplus or {}
+    v = g.get("creator_percent")
+    # сразу после запуска GoPlus часто видит токен до пула (один держатель — создатель, 100 %) — не верим
+    if v in (None, "") or not g.get("dex") or _f(g.get("holder_count")) <= 1:
+        return None
+    return _f(v) * 100
+
+
+def is_scam_reason(reasons: list[str] | None) -> bool:
+    return any(any(w in r.lower() for w in SCAM_WORDS) for r in reasons or [])
+
+
+def check_creator(creator: str, prior_tokens: list | None, history: dict | None, flags: dict | None,
+                  share: float | None) -> list[str]:
+    """Проверка создателя. prior_tokens — список RugCheck creatorTokens (mint, marketCap), history — своя база
+    агента {n: сколько других токенов этого создателя видели за 2 дня, bad: сколько из них оказались обманом
+    или вынули ликвидность}, flags — GoPlus address_security, share — доля создателя, %."""
+    if not creator:
+        return ["создателя узнать не удалось"]
+    bad = []
+    marked = [text for k, text in ADDR_FLAGS.items() if _f((flags or {}).get(k)) > 0]
+    if marked:
+        bad.append("создатель помечен GoPlus: " + ", ".join(marked[:3]))
+    listed = [t for t in prior_tokens or [] if isinstance(t, dict)]
+    h = history or {}
+    n = max(len(listed), int(h.get("n") or 0))
+    dead = sum(1 for t in listed if t.get("rugged") or _f(t.get("marketCap"), DEAD_MCAP) < DEAD_MCAP)
+    dead = min(n, dead + int(h.get("bad") or 0))
+    if n > MAX_DEV_TOKENS:
+        bad.append(f"создатель уже выпустил {n}{'+' if len(listed) >= 50 else ''} токенов (конвейер)")
+    elif dead:
+        bad.append(f"из {n} прошлых токенов создателя {dead} умерли или были обманом")
+    if share is not None and share > CREATOR_MAX:
+        bad.append(f"у создателя {share:.0f} %")
     return bad
 
 
