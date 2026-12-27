@@ -1,4 +1,6 @@
+import asyncio
 import os
+import sqlite3
 import tempfile
 import unittest
 
@@ -124,6 +126,107 @@ class SafetyTest(unittest.TestCase):
         self.assertEqual(safety.hype_score(None, 0, None)[0], 0)
 
 
+class CreatorTest(unittest.TestCase):
+    def test_creator_of(self):
+        self.assertEqual(safety.creator_of("solana", None, {"creator": "DEV"}), "DEV")
+        self.assertEqual(safety.creator_of("solana", {"creators": [{"address": "G"}]}, {}), "G")
+        self.assertEqual(safety.creator_of("bsc", {"creator_address": "0xABC"}, None), "0xabc")
+        self.assertEqual(safety.creator_of("bsc", {}, None), "")
+
+    def test_check_creator(self):
+        self.assertEqual(safety.check_creator("", None, None, None, None), ["создателя узнать не удалось"])
+        self.assertEqual(safety.check_creator("D", None, {"n": 0, "bad": 0}, {"cybercrime": "0"}, 1.0), [])
+        # серийный выпуск: RugCheck видит 50 прошлых токенов
+        many = [{"mint": str(i), "marketCap": 20_000} for i in range(50)]
+        self.assertEqual(safety.check_creator("D", many, None, None, None),
+                         ["создатель уже выпустил 50+ токенов (конвейер)"])
+        # своя база: 3 других токена за 2 дня — тоже конвейер
+        self.assertIn("конвейер", safety.check_creator("D", None, {"n": 3, "bad": 0}, None, None)[0])
+        # один прошлый токен умер
+        self.assertEqual(safety.check_creator("D", [{"mint": "a", "marketCap": 35}], None, None, None),
+                         ["из 1 прошлых токенов создателя 1 умерли или были обманом"])
+        self.assertEqual(safety.check_creator("D", None, {"n": 2, "bad": 1}, None, None),
+                         ["из 2 прошлых токенов создателя 1 умерли или были обманом"])
+        bad = safety.check_creator("D", None, None, {"honeypot_related_address": "1", "number_of_malicious_contracts_created": "2"}, 30)
+        self.assertEqual(bad, ["создатель помечен GoPlus: связан с ловушками (honeypot), создавал вредные контракты",
+                               "у создателя 30 %"])
+
+    def test_creator_share_ignores_stale_goplus(self):
+        stale = {"creator_percent": "1.000000", "holder_count": "1"}
+        self.assertIsNone(safety.creator_share("bsc", stale, None))
+        live = {"creator_percent": "0.20", "holder_count": "40", "dex": [{"pair": "0xp"}]}
+        self.assertAlmostEqual(safety.creator_share("bsc", live, None), 20.0)
+
+    def test_scam_reason(self):
+        self.assertTrue(safety.is_scam_reason(["GoPlus: продать нельзя (honeypot)"]))
+        self.assertTrue(safety.is_scam_reason(["можно допечатать токены"]))
+        self.assertFalse(safety.is_scam_reason(["продавцов всего 2 — продажу никто не проверил"]))
+
+    def test_history_and_old_db(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "m.db")
+            old = sqlite3.connect(path)    # база прошлой версии: без колонок creator и dev
+            old.executescript("""CREATE TABLE seen (chain TEXT, token TEXT, pool TEXT, dex TEXT, symbol TEXT,
+                created TEXT, price REAL, liq REAL, seen_at REAL, fast TEXT, full TEXT, hype INTEGER,
+                PRIMARY KEY (chain, token));""")
+            old.close()
+            s = Store(path)
+            for t in ("A", "B", "C", "NEW"):
+                s.add_seen({"chain": "solana", "token": t, "pool": "p", "dex": "pump-fun", "symbol": t,
+                            "created": "", "price": 1.0, "liq": 5000.0}, 0)
+                s.set_creator("solana", t, "DEV")
+            s.set_check("solana", "A", "fast", ["создатель может заморозить ваши токены (продать нельзя)"])
+            s.set_check("solana", "B", "full", ["продавцов всего 1 — продажу никто не проверил"])
+            r = open_position("solana", "C", "C", "all", "pump-fun", 10.0, 1.0, 5000.0, 0.0)
+            r.update(0.05, 100, 60, 7 * DAY)
+            self.assertEqual(r.reason, "вынули ликвидность")
+            s.add_position(r)
+            self.assertEqual(s.creator_history("solana", "DEV", "NEW"), {"n": 3, "bad": 2})
+            self.assertEqual(s.creator_history("solana", "OTHER", "NEW"), {"n": 0, "bad": 0})
+
+
+class FakeApi:
+    def __init__(self, rug, flags=None):
+        self.rug_resp, self.flags, self.addr_calls = rug, flags or {}, 0
+
+    async def new_pools(self, chain):
+        return [{"chain": chain, "token": "MINT", "pool": "P", "dex": "pump-fun", "symbol": "NEW", "created": "",
+                 "price": 1.0, "liq": 5000.0, "buyers": 0, "sellers": 0}]
+
+    async def prices(self, chain, tokens, gt_fallback=True):
+        return {}
+
+    async def goplus(self, chain, token):
+        return {"mintable": {"status": "0"}, "freezable": {"status": "0"}}
+
+    async def rugcheck(self, mint):
+        return self.rug_resp
+
+    async def address_flags(self, chain, address):
+        self.addr_calls += 1
+        return self.flags
+
+
+class AgentDevRuleTest(unittest.TestCase):
+    def run_scan(self, api):
+        from memebot.config import Config
+        from memebot.runner import Agent
+        with tempfile.TemporaryDirectory() as d:
+            s = Store(os.path.join(d, "m.db"))
+            asyncio.run(Agent(Config(), api, s).scan_chain("solana"))
+            return sorted(p.rule for _, p in s.open_positions())
+
+    def test_clean_creator_buys_dev(self):
+        api = FakeApi({"creator": "DEV", "token": {"supply": 1000}, "creatorBalance": 0})
+        self.assertEqual(self.run_scan(api), ["all", "dev", "fast"])
+        self.assertEqual(api.addr_calls, 1)
+
+    def test_serial_creator_skips_dev_only(self):
+        many = [{"mint": str(i), "marketCap": 20} for i in range(10)]
+        api = FakeApi({"creator": "DEV", "token": {"supply": 1000}, "creatorBalance": 0, "creatorTokens": many})
+        self.assertEqual(self.run_scan(api), ["all", "fast"])
+
+
 class ReportTest(unittest.TestCase):
     def test_report(self):
         with tempfile.TemporaryDirectory() as d:
@@ -141,6 +244,12 @@ class ReportTest(unittest.TestCase):
             self.assertIn("x2: 1", text)
             self.assertIn("проверено 2, прошли 1 (50 %)", text)
             self.assertEqual(len(s.open_positions()), 2)
+            s.add_position(pos("dev"))
+            s.set_check("bsc", "T", "dev", ["создатель уже выпустил 7 токенов (конвейер)"])
+            text = build_report(path)
+            self.assertIn("история создателя", text)
+            self.assertIn("Создатель: проверено 1, прошли 0", text)
+            self.assertIn("создатель уже выпустил N токенов (конвейер) — 1", text)
 
 
 if __name__ == "__main__":

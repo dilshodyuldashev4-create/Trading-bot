@@ -6,6 +6,7 @@ import sqlite3
 import time
 from dataclasses import asdict
 
+from .safety import is_scam_reason as safety_scam
 from .sim import Position
 
 SCHEMA = """
@@ -28,13 +29,20 @@ class Store:
     def __init__(self, path: str):
         self.db = sqlite3.connect(path)
         self.db.executescript(SCHEMA)
+        cols = {r[1] for r in self.db.execute("PRAGMA table_info(seen)")}
+        for c in ("creator", "dev"):             # добавлены позже (проверка создателя) — старая база дополняется
+            if c not in cols:
+                self.db.execute(f"ALTER TABLE seen ADD COLUMN {c} TEXT")
+        self.db.execute("CREATE INDEX IF NOT EXISTS seen_creator_i ON seen(chain, creator)")
+        self.db.commit()
 
     # ---- новые токены ----
     def is_seen(self, chain: str, token: str) -> bool:
         return self.db.execute("SELECT 1 FROM seen WHERE chain=? AND token=?", (chain, token)).fetchone() is not None
 
     def add_seen(self, p: dict, now: float):
-        self.db.execute("INSERT OR IGNORE INTO seen VALUES (?,?,?,?,?,?,?,?,?,NULL,NULL,NULL)",
+        self.db.execute("INSERT OR IGNORE INTO seen (chain, token, pool, dex, symbol, created, price, liq, seen_at) "
+                        "VALUES (?,?,?,?,?,?,?,?,?)",
                         (p["chain"], p["token"], p["pool"], p["dex"], p["symbol"], p["created"], p["price"],
                          p["liq"], now))
         self.db.commit()
@@ -49,6 +57,25 @@ class Store:
             self.db.execute("INSERT INTO rejects VALUES (?,?,'прошёл',1) ON CONFLICT(chain, level, reason) "
                             "DO UPDATE SET n=n+1", (chain, level))
         self.db.commit()
+
+    def set_creator(self, chain: str, token: str, creator: str):
+        if creator:
+            self.db.execute("UPDATE seen SET creator=? WHERE chain=? AND token=?", (creator, chain, token))
+            self.db.commit()
+
+    def creator_history(self, chain: str, creator: str, token: str) -> dict:
+        """Другие токены этого создателя, что агент видел за 2 дня: сколько и сколько из них оказались обманом
+        (признаки обмана в проверке или у виртуальной покупки вынули ликвидность)."""
+        rows = self.db.execute("SELECT token, fast, full FROM seen WHERE chain=? AND creator=? AND token<>?",
+                               (chain, creator, token)).fetchall()
+        bad = 0
+        for t, fast, full in rows:
+            reasons = (json.loads(fast) if fast else []) + (json.loads(full) if full else [])
+            rugged = self.db.execute("SELECT 1 FROM positions WHERE chain=? AND token=? AND data LIKE ? LIMIT 1",
+                                     (chain, t, f'%"reason": {json.dumps("вынули ликвидность")}%')).fetchone()
+            if safety_scam(reasons) or rugged:
+                bad += 1
+        return {"n": len(rows), "bad": bad}
 
     def due_full(self, chain: str, now: float, delay_min: float, limit: int) -> list[dict]:
         rows = self.db.execute(

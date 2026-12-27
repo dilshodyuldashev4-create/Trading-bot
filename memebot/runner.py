@@ -35,15 +35,30 @@ class Agent:
         log.info("BUY %s %s %s %s price=%s liq=%s", rule, chain, symbol, token, price, liq)
 
     # ---------- быстрая проверка ----------
-    async def fast_check(self, chain: str, token: str) -> tuple[list[str], float, float]:
+    async def fast_check(self, chain: str, token: str) -> tuple[list[str], float, float, dict]:
+        """Причины отказа, налоги и сырые ответы проверок (для проверки создателя без новых запросов)."""
         if chain == "solana":
             g, r = await asyncio.gather(self.api.goplus(chain, token), self.api.rugcheck(token))
-            return safety.check_solana_fast(g, r), 0.0, 0.0
+            return safety.check_solana_fast(g, r), 0.0, 0.0, {"goplus": g, "rug": r}
         g, h = await asyncio.gather(self.api.goplus(chain, token), self.api.honeypot(chain, token))
         sim = (h or {}).get("simulationResult") or {}
         buy_tax = max(safety._f((g or {}).get("buy_tax")) * 100, safety._f(sim.get("buyTax")))
         sell_tax = max(safety._f((g or {}).get("sell_tax")) * 100, safety._f(sim.get("sellTax")))
-        return safety.check_evm_fast(g, h), buy_tax, sell_tax
+        return safety.check_evm_fast(g, h), buy_tax, sell_tax, {"goplus": g, "rug": None}
+
+    # ---------- проверка создателя ----------
+    async def dev_check(self, chain: str, token: str, raw: dict) -> list[str]:
+        """История создателя: его прошлые токены (RugCheck + своя база за 2 дня), отметки GoPlus, его доля.
+        GeckoTerminal не трогает: один запрос к GoPlus address_security, ответ кэшируется на час."""
+        g, r = raw.get("goplus"), raw.get("rug")
+        creator = safety.creator_of(chain, g, r)
+        if not creator:
+            return safety.check_creator("", None, None, None, None)
+        self.store.set_creator(chain, token, creator)
+        prior = [t for t in (r or {}).get("creatorTokens") or [] if isinstance(t, dict) and t.get("mint") != token]
+        history = self.store.creator_history(chain, creator, token)
+        flags = await self.api.address_flags(chain, creator)
+        return safety.check_creator(creator, prior, history, flags, safety.creator_share(chain, g, r))
 
     # ---------- полная проверка ----------
     async def full_check(self, chain: str, c: dict) -> tuple[list[str], int, list[str], dict | None, float, float]:
@@ -66,12 +81,14 @@ class Agent:
                 amount = int(self.cfg.stake_usd / price * 10 ** dec)
                 impact = await self.api.jup_sell_impact(token, amount) if amount > 0 else None
             bad = safety.check_solana_full(g, r, sellers, liq, self.cfg.safe_min_liq, impact)
+            self.store.set_creator(chain, token, safety.creator_of(chain, g, r))
         else:
             h = await self.api.honeypot(chain, token)
             sim = (h or {}).get("simulationResult") or {}
             buy_tax = max(safety._f((g or {}).get("buy_tax")) * 100, safety._f(sim.get("buyTax")))
             sell_tax = max(safety._f((g or {}).get("sell_tax")) * 100, safety._f(sim.get("sellTax")))
             bad = safety.check_evm_full(g, h, sellers, liq, self.cfg.safe_min_liq)
+            self.store.set_creator(chain, token, safety.creator_of(chain, g, None))
         x_posts = None
         if not bad and self.api.x_bearer:
             x_posts = await self.api.x_posts_hour(f"{token} OR ${c['symbol']}")
@@ -89,8 +106,10 @@ class Agent:
             self.store.add_seen(p, now)
             if (p["liq"] or 0) < MIN_POOL_LIQ:      # пустышка: в пул почти ничего не положили, купить нечего
                 continue
-            want_all, want_fast = self._budget(chain, "all", now), fast_left > 0 and self._budget(chain, "fast", now)
-            if not (want_all or want_fast):
+            want_all = self._budget(chain, "all", now)
+            want_fast, want_dev = self._budget(chain, "fast", now), self._budget(chain, "dev", now)
+            check = fast_left > 0 and (want_fast or want_dev)
+            if not (want_all or check):
                 continue
             # цена входа из того же источника, что и цены потом; DexScreener ещё не знает токен — цена пула
             q = (await self.api.prices(chain, [p["token"]], gt_fallback=False)).get(p["token"]) or \
@@ -98,12 +117,21 @@ class Agent:
             liq = q.get("liq") or p["liq"]
             if want_all:
                 self._buy(chain, p["token"], p["symbol"], "all", p["dex"], q["price"], liq, now)
-            if want_fast:
+            if check:
                 fast_left -= 1
-                bad, bt, st = await self.fast_check(chain, p["token"])
+                bad, bt, st, raw = await self.fast_check(chain, p["token"])
                 self.store.set_check(chain, p["token"], "fast", bad)
-                if not bad:
+                if not bad and want_fast:
                     self._buy(chain, p["token"], p["symbol"], "fast", p["dex"], q["price"], liq, time.time(), bt, st)
+                if not bad and want_dev:
+                    try:
+                        dbad = await self.dev_check(chain, p["token"], raw)
+                    except Exception:   # noqa: BLE001 — сбой проверки создателя не должен мешать другим правилам
+                        log.exception("dev check %s %s", chain, p["token"])
+                        continue
+                    self.store.set_check(chain, p["token"], "dev", dbad)
+                    if not dbad:
+                        self._buy(chain, p["token"], p["symbol"], "dev", p["dex"], q["price"], liq, time.time(), bt, st)
         if self._budget(chain, "safe", now) or self._budget(chain, "hype", now):
             for c in self.store.due_full(chain, now, self.cfg.safe_delay_min, 1):
                 try:

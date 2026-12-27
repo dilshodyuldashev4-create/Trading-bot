@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import time
 
@@ -13,12 +14,18 @@ RULES = {
     "fast": "Сразу при запуске + быстрая проверка",
     "safe": "Через 10 мин + полная проверка",
     "hype": "Полная проверка + шум (X, Telegram, покупатели)",
+    "dev": "Сразу + быстрая проверка + история создателя",
 }
 CHAINS = {"solana": "Solana", "bsc": "BNB Chain", "eth": "Ethereum"}
 
 
 def _money(x: float) -> str:
     return f"{'+' if x >= 0 else '−'}${abs(x):,.2f}".replace(",", " ")
+
+
+def _spaced(reason: str) -> str:
+    """В сгруппированной причине число заменено на N и съело пробел: «держит N%» → «держит N %»."""
+    return re.sub(r"(?<![A-Za-z])N(?=[^\s,.)])", "N ", reason)
 
 
 def summarize(positions: list[Position]) -> dict:
@@ -73,7 +80,7 @@ def build_report(db_path: str, since: float | None = None) -> str:
             lines.append(f"Лучшая: {b.symbol} ({CHAINS.get(b.chain, b.chain)}) пик x{b.peak_mult:.1f}, {_money(b.pnl())}")
     if rejects:
         lines.append("\n<b>Защита: почему токены отсеяны</b>")
-        for level, title in (("fast", "быстрая"), ("full", "полная")):
+        for level, title in (("fast", "быстрая"), ("dev", "создатель"), ("full", "полная")):
             rr = [(r, n) for c, lv, r, n in rejects if lv == level]
             if not rr:
                 continue
@@ -84,5 +91,5 @@ def build_report(db_path: str, since: float | None = None) -> str:
             passed = agg.pop("прошёл", 0)
             top = sorted(agg.items(), key=lambda x: -x[1])[:5]
             lines.append(f"{title.capitalize()}: проверено {total}, прошли {passed} ({100 * passed / total:.0f} %). "
-                         + "; ".join(f"{r} — {n}" for r, n in top))
+                         + "; ".join(f"{_spaced(r)} — {n}" for r, n in top))
     return "\n".join(lines)

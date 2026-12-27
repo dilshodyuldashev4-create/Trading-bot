@@ -23,7 +23,7 @@ DEX_FEE = {"pump-fun": 1.25, "pumpswap": 0.30, "raydium": 0.25, "raydium-clmm": 
 DEFAULT_DEX_FEE = 1.0
 BOT_FEE = 1.0          # % за сторону: торговые боты в Telegram берут ~1 %, агрегаторы 0.5–0.9 %
 USDT_SWAP = 0.10       # % за обмен USDT ↔ монета сети
-LAG = {"all": 3.0, "fast": 3.0, "safe": 1.0, "hype": 1.0}   # % хуже цены: впереди снайперы в том же блоке
+LAG = {"all": 3.0, "fast": 3.0, "dev": 3.0, "safe": 1.0, "hype": 1.0}   # % хуже цены: впереди снайперы в том же блоке
 
 TAKE2, TAKE10 = 2.0, 10.0
 STOP_MULT = 0.30       # стоп до x2: −70 %

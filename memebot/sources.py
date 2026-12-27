@@ -25,7 +25,7 @@ QUOTES = {"So11111111111111111111111111111111111111112", "EPjFWdd5AufqSSqeM2qN1x
           "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"}
 
 # не чаще, чем раз в столько секунд, на один сервис (бесплатные лимиты; у GeckoTerminal ~10 запросов в минуту)
-MIN_GAP = {"gt": 8.0, "ds": 0.25, "rug": 1.0, "goplus": 2.0, "hp": 0.5, "jup": 1.0, "x": 1.0}
+MIN_GAP = {"gt": 8.0, "ds": 0.25, "rug": 1.0, "goplus": 2.0, "gpa": 2.0, "hp": 0.5, "jup": 1.0, "x": 1.0}
 
 
 class Api:
@@ -35,6 +35,7 @@ class Api:
         self._last: dict[str, float] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self.calls: dict[str, int] = {}
+        self._addr_cache: dict[tuple[str, str], tuple[float, dict | None]] = {}
 
     async def _get(self, svc: str, url: str, params: dict | None = None, headers: dict | None = None):
         lock = self._locks.setdefault(svc, asyncio.Lock())
@@ -136,6 +137,20 @@ class Api:
                                 {"contract_addresses": token})
         res = (d or {}).get("result") or {}
         return res.get(token) or res.get(token.lower()) or (next(iter(res.values())) if res else None)
+
+    async def address_flags(self, chain: str, address: str) -> dict | None:
+        """GoPlus: отметки о мошенничестве с кошелька (создателя токена). Ответ кэшируется на час."""
+        key = (chain, address)
+        hit = self._addr_cache.get(key)
+        if hit and time.monotonic() - hit[0] < 3600:
+            return hit[1]
+        cid = "solana" if chain == "solana" else GOPLUS_ID[chain]
+        d = await self._get("gpa", f"https://api.gopluslabs.io/api/v1/address_security/{address}", {"chain_id": cid})
+        res = (d or {}).get("result") if isinstance((d or {}).get("result"), dict) else None
+        if len(self._addr_cache) > 5000:
+            self._addr_cache.clear()
+        self._addr_cache[key] = (time.monotonic(), res)
+        return res
 
     async def honeypot(self, chain: str, token: str) -> dict | None:
         return await self._get("hp", "https://api.honeypot.is/v2/IsHoneypot",
