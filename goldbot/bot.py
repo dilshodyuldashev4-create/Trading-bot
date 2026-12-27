@@ -113,7 +113,11 @@ def chart_on() -> bool:
     return bool(config.chart_ai_daily) and ai_status.enabled()
 
 
-def menu(lang: str) -> ReplyKeyboardMarkup:
+# кнопка агента новых токенов (/meme) — только у админа, подпись одна на всех языках
+MEME_BTN = "🪙 Меме"
+
+
+def menu(lang: str, uid: int | None = None) -> ReplyKeyboardMarkup:
     b = lambda key: KeyboardButton(text=t(lang, key))  # noqa: E731
     return ReplyKeyboardMarkup(resize_keyboard=True, keyboard=[
         [*([b("btn_app_menu")] if config.webapp_on else []), b("btn_lessons"), b("btn_invite")],   # Mini App, видеокурс, друзья
@@ -121,6 +125,7 @@ def menu(lang: str) -> ReplyKeyboardMarkup:
         [b("btn_fund"), b("btn_cal"), *([b("btn_chart")] if chart_on() else [])],   # + разбор скриншота
         [b("btn_propsig"), b("btn_profile")],
         *([[b("btn_auto"), b("btn_fundednext")]] if config.metaapi_token else []),
+        *([[KeyboardButton(text=MEME_BTN)]] if uid is not None and uid in config.admin_ids else []),   # админу: агент токенов
     ])
 
 
@@ -133,7 +138,7 @@ ACW_ADMIN = {"gone": "❌ счёта нет в MetaApi (удалён)", "undeplo
 APP_OLD_TEXTS = frozenset({"🟡 Приложение", "🟡 App", "🟡 Ilova"})
 
 # все подписи кнопок главного меню на всех языках
-MENU_TEXTS = APP_OLD_TEXTS | frozenset().union(*(variants(k) for k in (
+MENU_TEXTS = APP_OLD_TEXTS | {MEME_BTN} | frozenset().union(*(variants(k) for k in (
     "btn_signal", "btn_fund", "btn_cal", "btn_stats", "btn_propsig", "btn_sub", "btn_profile", "btn_auto",
     "btn_fundednext", "btn_app_menu", "btn_lessons", "btn_invite", "btn_chart")))
 
@@ -1590,7 +1595,7 @@ class App:
         if self.is_admin(m.from_user.id) and not ai_status.enabled():
             text += ("\n\n🛠 Видно только админу: ИИ выключен — на счёте Anthropic закончились деньги. "
                      "Пополните баланс на console.anthropic.com, бот сам проверит и включит разбор.")
-        await m.answer(text, reply_markup=menu(lang))
+        await m.answer(text, reply_markup=menu(lang, m.from_user.id))
 
     async def chart_review(self, m: Message) -> None:
         uid = m.from_user.id
@@ -1712,7 +1717,7 @@ class App:
         lang = await self.lang_of(uid)
         key = "pw_paid" if pay_text else "pw_granted"
         await self._send(uid, lambda: self.bot.send_message(chat_id, t(lang, key, until=self.access_until_text(lang, until)),
-                                                            reply_markup=menu(lang)), always=True)
+                                                            reply_markup=menu(lang, uid)), always=True)
         if pay_text:
             await self.notify_admins_paid(uid, pay_text, f"🔓 Доступ к боту до {self.fmt_dt(until)}", tx)
         return until
@@ -1855,7 +1860,7 @@ class App:
         if acc and acc["user_id"] == uid:   # продление конкретного счёта
             until = await self.db.extend_account(acc["id"], days)
             await self.bot.send_message(chat_id, t(lang, "at_paid_acc", login=acc["login"], until=self.fmt_dt(until)),
-                                        reply_markup=menu(lang))
+                                        reply_markup=menu(lang, uid))
             await self.notify_admins_paid(uid, pay_text, ADM_PAID_ACC.format(login=acc["login"], until=self.fmt_dt(until)), tx)
             return
         # подключение нового счёта (или счёт уже отключён — оплата пойдёт на новый)
@@ -1863,7 +1868,7 @@ class App:
             await self.db.add_usdt_conn(uid, days)
         else:
             await self.db.add_credit(uid)
-        await self.bot.send_message(chat_id, t(lang, "at_paid_credit", days=days), reply_markup=menu(lang))
+        await self.bot.send_message(chat_id, t(lang, "at_paid_credit", days=days), reply_markup=menu(lang, uid))
         await self.notify_admins_paid(uid, pay_text, ADM_PAID_NEW.format(days=days), tx)
         if aid:   # продлевали счёт, которого уже нет — подключение не продолжаем
             return
@@ -2166,7 +2171,7 @@ class App:
         if not self.has_access(uid):   # бот платный, доступа нет — вместо меню экран оплаты
             await self.paywall(chat_id, lang)
             return
-        await self.bot.send_message(chat_id, hello, reply_markup=menu(lang))
+        await self.bot.send_message(chat_id, hello, reply_markup=menu(lang, uid))
 
     # ── оповещения о цене ────────────────────────────────────────────────────
     @staticmethod
@@ -2249,7 +2254,7 @@ class App:
             await self.send_hello(chat_id, user.id, user.first_name, lang, bool(data.get("new_user")))
             await self.ask_autotrade(chat_id, user.id, lang)
         else:
-            await self.bot.send_message(chat_id, text, reply_markup=menu(lang))
+            await self.bot.send_message(chat_id, text, reply_markup=menu(lang, user.id))
 
     # ── автоторговля ─────────────────────────────────────────────────────────
     async def market_account(self) -> dict | None:
@@ -3161,7 +3166,7 @@ class App:
             text = connect_error_text(lang, e, server)
         finally:
             self._connecting.discard(uid)
-        await self._send(uid, lambda: self.bot.send_message(chat_id, text, reply_markup=menu(lang)))
+        await self._send(uid, lambda: self.bot.send_message(chat_id, text, reply_markup=menu(lang, uid)))
 
     # ── handlers ─────────────────────────────────────────────────────────────
     def _register(self) -> None:
@@ -3218,7 +3223,7 @@ class App:
                     await state.update_data(new_user=False)
                     await self.send_hello(c.message.chat.id, uid, c.from_user.first_name, lang, new_user)
             else:
-                await c.message.answer(t(lang, "lang_set"), reply_markup=menu(lang))
+                await c.message.answer(t(lang, "lang_set"), reply_markup=menu(lang, uid))
 
         @r.message(Command("capital"))
         async def capital_cmd(m: Message, state: FSMContext):
@@ -3383,7 +3388,7 @@ class App:
             """Кнопка «Подписка» осталась у кого-то на старой клавиатуре: сигналы теперь бесплатные,
             отвечаем об этом и присылаем новое меню без этой кнопки."""
             lang = await self.lang_of(m.from_user.id)
-            await m.answer(t(lang, "sub_free"), reply_markup=menu(lang))
+            await m.answer(t(lang, "sub_free"), reply_markup=menu(lang, m.from_user.id))
 
         @r.message(F.text.in_(variants("btn_app_menu") | APP_OLD_TEXTS))
         @r.message(Command("app"))
@@ -3625,7 +3630,7 @@ class App:
         async def cancel(m: Message, state: FSMContext):
             await state.clear()
             lang = await self.lang_of(m.from_user.id)
-            await m.answer(t(lang, "cancelled"), reply_markup=menu(lang))
+            await m.answer(t(lang, "cancelled"), reply_markup=menu(lang, m.from_user.id))
 
         @r.callback_query(F.data.startswith("rel:"))
         async def release_cb(c: CallbackQuery):
@@ -3874,6 +3879,7 @@ class App:
             await m.answer(text[:4000])
 
         @r.message(Command("meme"))
+        @r.message(F.text == MEME_BTN)
         async def meme_cmd(m: Message):
             """Админу: итог агента новых токенов (отдельный контейнер memebot, база рядом с базой бота)."""
             if not self.is_admin(m.from_user.id):
@@ -4338,7 +4344,7 @@ class App:
                     await c.message.edit_reply_markup(reply_markup=None)
                 except Exception:  # noqa: BLE001
                     pass
-                await c.message.answer(t(lang, "cancelled"), reply_markup=menu(lang))
+                await c.message.answer(t(lang, "cancelled"), reply_markup=menu(lang, uid))
             elif action == "yes":
                 if not await self.can_connect(uid):   # каждый новый счёт: сначала оплата, потом подключение
                     await self.ask_payment(chat, uid, lang, "real")
@@ -4417,7 +4423,7 @@ class App:
                     await self.prop_rules(chat, lang, plan_key, stage, int(arg))
             elif action == "pagree":
                 if not (await state.get_data()).get("prop_size"):
-                    await c.message.answer(t(lang, "cancelled"), reply_markup=menu(lang))
+                    await c.message.answer(t(lang, "cancelled"), reply_markup=menu(lang, uid))
                     return
                 await c.message.answer(t(lang, "at_platform"), reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                     [_btn("MetaTrader 5", "at:pf:mt5"), _btn("MetaTrader 4", "at:pf:mt4")],
@@ -4462,7 +4468,7 @@ class App:
                 if action == "disc":
                     await self.autotrader.disconnect(acc["id"])
                     await c.message.answer(t(lang, "at_acc_prefix", login=acc["login"]) + t(lang, "at_disconnected"),
-                                           reply_markup=menu(lang))
+                                           reply_markup=menu(lang, uid))
                     return
                 await self.db.set_trade_enabled(acc["id"], action == "resume")
                 if action == "resume":   # снять остановку проп-счёта у лимита (у лимита бот остановит снова)
@@ -4504,7 +4510,7 @@ class App:
                 log.warning("could not delete password message of %s", uid)
             platform, server, login = data.get("platform") or "mt5", data.get("server"), data.get("login")
             if not server or not login:
-                await m.answer(t(lang, "cancelled"), reply_markup=menu(lang))
+                await m.answer(t(lang, "cancelled"), reply_markup=menu(lang, uid))
                 return
             if uid in self._connecting:
                 await m.answer(t(lang, "at_busy"))
@@ -5130,7 +5136,7 @@ class App:
             m = await self.bot.send_photo(
                 u, photo.get("id") or BufferedInputFile(changelog.LOGO.read_bytes(), "logo.jpg"),
                 caption=changelog.release_text(rel, langs.get(u)),
-                reply_markup=menu(norm(langs.get(u))))   # заодно обновляем клавиатуру (новые кнопки)
+                reply_markup=menu(norm(langs.get(u)), u))   # заодно обновляем клавиатуру (новые кнопки)
             if m.photo and "id" not in photo:
                 photo["id"] = m.photo[-1].file_id
             return m

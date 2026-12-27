@@ -22,6 +22,21 @@ class MenuTests(unittest.TestCase):
                     self.assertLessEqual(len(b.text), 20, b.text)
 
 
+    def test_meme_button_only_for_admin(self):
+        texts = lambda kb: {b.text for row in kb.keyboard for b in row}  # noqa: E731
+        old = set(botmod.config.admin_ids)
+        botmod.config.admin_ids.clear()
+        botmod.config.admin_ids.add(777)
+        try:
+            self.assertIn(botmod.MEME_BTN, texts(botmod.menu("ru", 777)))
+            self.assertNotIn(botmod.MEME_BTN, texts(botmod.menu("ru", 555)))
+            self.assertNotIn(botmod.MEME_BTN, texts(botmod.menu("ru")))
+        finally:
+            botmod.config.admin_ids.clear()
+            botmod.config.admin_ids.update(old)
+        self.assertIn(botmod.MEME_BTN, botmod.MENU_TEXTS)   # не попадёт во ввод капитала / баланса
+
+
 class SignalTextTests(unittest.TestCase):
     def caption(self, lang):
         strat = next(iter(STRATEGIES.values()))
