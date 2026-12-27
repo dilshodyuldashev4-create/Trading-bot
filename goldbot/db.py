@@ -296,6 +296,8 @@ class DB:
             await self.conn.execute("ALTER TABLE users ADD COLUMN bonus_days INTEGER NOT NULL DEFAULT 0")
         if "source" not in cols:  # метка рекламы из ссылки /start <метка> (воронка /ads)
             await self.conn.execute("ALTER TABLE users ADD COLUMN source TEXT")
+        if "access_until" not in cols:  # бот платный (BOT_PRICE_USD): доступ ко всему боту оплачен до
+            await self.conn.execute("ALTER TABLE users ADD COLUMN access_until TEXT")
         if "autotrade_credits" not in cols:  # оплаченные, но ещё не подключённые счета
             await self.conn.execute("ALTER TABLE users ADD COLUMN autotrade_credits INTEGER NOT NULL DEFAULT 0")
         cur = await self.conn.execute("PRAGMA table_info(trade_accounts)")
@@ -431,6 +433,47 @@ class DB:
     async def set_blocked(self, uid: int, blocked: bool = True) -> None:
         await self.conn.execute("UPDATE users SET blocked=? WHERE id=?", (int(blocked), uid))
         await self.conn.commit()
+
+    # ── платный доступ ко всему боту (BOT_PRICE_USD) ────────────────────────
+    async def access_map(self) -> dict[int, datetime]:
+        """id → до какого времени оплачен доступ к боту (только у кого он когда-либо был)."""
+        cur = await self.conn.execute("SELECT id, access_until FROM users WHERE access_until IS NOT NULL")
+        return {r[0]: d for r in await cur.fetchall() if (d := _parse(r[1]))}
+
+    async def set_access(self, uid: int, until: datetime | None) -> None:
+        await self.conn.execute("UPDATE users SET access_until=? WHERE id=?", (_iso(until) if until else None, uid))
+        await self.conn.commit()
+
+    async def extend_access(self, uid: int, days: int) -> datetime:
+        """Продлевает доступ на days дней (от сейчас или от конца текущего доступа)."""
+        cur = await self.conn.execute("SELECT access_until FROM users WHERE id=?", (uid,))
+        row = await cur.fetchone()
+        base = max(now(), _parse(row[0] if row else None) or now())
+        until = base + timedelta(days=days)
+        await self.set_access(uid, until)
+        return until
+
+    async def sync_accounts_paid(self, uid: int, until: datetime) -> None:
+        """Автоторговля входит в доступ: счета подписчика оплачены не меньше, чем до конца доступа."""
+        for acc in await self.user_accounts(uid):
+            if (_parse(acc.get("paid_until")) or now()) < until:
+                await self.conn.execute("UPDATE trade_accounts SET paid_until=? WHERE id=?", (_iso(until), acc["id"]))
+        await self.conn.commit()
+
+    async def access_from_autotrade(self) -> int:
+        """Один раз при переходе на платный бот: кто уже оплатил автоторговлю, получает доступ
+        до конца оплаченного срока своего счёта. Возвращает, скольким дан доступ."""
+        cur = await self.conn.execute(
+            "SELECT user_id, MAX(paid_until) FROM trade_accounts WHERE paid_until IS NOT NULL GROUP BY user_id")
+        n, t = 0, now()
+        for uid, until in await cur.fetchall():
+            d = _parse(until)
+            u = await self.get_user(uid)
+            if d and d > t and u and (_parse(u.get("access_until")) or t) < d:
+                await self.conn.execute("UPDATE users SET access_until=? WHERE id=?", (_iso(d), uid))
+                n += 1
+        await self.conn.commit()
+        return n
 
     async def active_user_ids(self) -> list[int]:
         """Кому слать сигналы: всем, кто не заблокировал бота (сигналы бесплатные)."""

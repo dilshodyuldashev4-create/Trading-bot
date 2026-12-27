@@ -60,6 +60,48 @@ from . import health
 
 log = logging.getLogger(__name__)
 
+ACCESS_AID = -1   # account_id заявки USDT на доступ ко всему боту (BOT_PRICE_USD), а не на счёт автоторговли
+# что работает без оплаты доступа: выбор языка и капитала при первом входе и сама оплата
+ACCESS_FREE_CB = ("lang", "cap", "usdt")
+ACCESS_FREE_CMD = ("/start", "/language", "/lang")
+TXID_RE = re.compile(r"^\s*(0x)?[0-9a-fA-F]{64}\s*$")
+
+
+class AccessMiddleware:
+    """Бот платный (BOT_PRICE_USD): без оплаченного доступа любое действие показывает экран оплаты.
+    Админам и тем, кому доступ дан командой /grant, всё работает."""
+
+    def __init__(self, app: "App") -> None:
+        self.app = app
+
+    async def __call__(self, handler, event, data):
+        user = data.get("event_from_user")
+        if not user or self.app.has_access(user.id):
+            return await handler(event, data)
+        if isinstance(event, CallbackQuery):
+            if (event.data or "").split(":", 1)[0] in ACCESS_FREE_CB:
+                return await handler(event, data)
+            lang = await self.app.lang_of(user.id)
+            try:
+                await event.answer()
+            except Exception:  # noqa: BLE001
+                pass
+            if event.message:
+                await self.app.paywall(event.message.chat.id, lang)
+            return None
+        if isinstance(event, Message):
+            if event.chat.type != "private" or event.successful_payment:
+                return await handler(event, data)
+            text = (event.text or "").strip()
+            if text.split(" ", 1)[0].split("@", 1)[0] in ACCESS_FREE_CMD or TXID_RE.match(text):
+                return await handler(event, data)
+            u = await self.app.db.get_user(user.id)
+            if not u or not u.get("lang") or u.get("capital") is None:   # ещё не прошёл первый вход
+                return await handler(event, data)
+            await self.app.paywall(event.chat.id, norm(u.get("lang")))
+            return None
+        return await handler(event, data)
+
 
 def fmt_cents(cents: int) -> str:
     """1234 → «12.34», 1200 → «12»."""
@@ -564,7 +606,10 @@ class App:
         self._bot_name: str | None = None     # @имя бота — для ссылки в постах канала
         from .webapp import WebApp   # noqa: PLC0415 — webapp импортирует bot
         self.webapp = WebApp(self) if config.webapp_on else None
+        self._access: dict[int, datetime] = {}   # бот платный: id → до какого времени оплачен доступ
         self.router = Router()
+        self.router.message.outer_middleware(AccessMiddleware(self))
+        self.router.callback_query.outer_middleware(AccessMiddleware(self))
         self._register()
         self.dp.include_router(self.router)
 
@@ -584,13 +629,17 @@ class App:
         if chunk.strip():
             await self.bot.send_message(chat_id, chunk, **kw)
 
-    async def _send(self, uid: int, coro_factory) -> bool:
+    async def _send(self, uid: int, coro_factory, always: bool = False) -> bool:
+        """Сообщение подписчику. Бот платный — без оплаченного доступа не шлём (always — всё равно шлём:
+        оплата, выплаты партнёрам, конец доступа)."""
+        if not always and not self.has_access(uid):
+            return False
         try:
             await coro_factory()
             return True
         except TelegramRetryAfter as e:
             await asyncio.sleep(e.retry_after)
-            return await self._send(uid, coro_factory)
+            return await self._send(uid, coro_factory, always)
         except TelegramForbiddenError:
             await self.db.set_blocked(uid)
         except Exception as e:  # noqa: BLE001
@@ -606,10 +655,13 @@ class App:
             file_ids[id(img)] = msg.photo[-1].file_id
         return msg
 
-    async def broadcast(self, uids: list[int], make) -> int:
+    async def broadcast(self, uids: list[int], make, paid_only: bool = True) -> int:
+        """Рассылка; бот платный — только тем, у кого оплачен доступ (paid_only=False — всем, рассылка админа)."""
         ok = 0
         for uid in uids:
-            ok += await self._send(uid, lambda u=uid: make(u))
+            if paid_only and not self.has_access(uid):
+                continue
+            ok += await self._send(uid, lambda u=uid: make(u), always=True)
             await asyncio.sleep(0.04)  # не больше ~25 сообщений в секунду
         return ok
 
@@ -1090,16 +1142,16 @@ class App:
             note = f"xrocket:{res.get('payoutId') or res.get('id') or ''}"
             if not await self.db.finish_ref_payout(pid, "paid", note):
                 return f"Заявка #{pid} уже закрыта"
-            await self._send(uid, lambda: self.bot.send_message(uid, t(lang, "refm_paid_xr", amount=amount)))
+            await self._send(uid, lambda: self.bot.send_message(uid, t(lang, "refm_paid_xr", amount=amount)), always=True)
             return f"✅ #{pid}: {amount} USDT отправлено через xRocket"
         if action == "done":
             if not await self.db.finish_ref_payout(pid, "paid", "manual"):
                 return f"Заявка #{pid} уже закрыта"
-            await self._send(uid, lambda: self.bot.send_message(uid, t(lang, "refm_paid", amount=amount)))
+            await self._send(uid, lambda: self.bot.send_message(uid, t(lang, "refm_paid", amount=amount)), always=True)
             return f"✅ #{pid}: отмечено выплаченным ({amount} USDT)"
         if not await self.db.finish_ref_payout(pid, "rejected", "admin"):
             return f"Заявка #{pid} уже закрыта"
-        await self._send(uid, lambda: self.bot.send_message(uid, t(lang, "refm_rejected", amount=amount)))
+        await self._send(uid, lambda: self.bot.send_message(uid, t(lang, "refm_rejected", amount=amount)), always=True)
         return f"❌ #{pid}: отклонено, {amount} USDT вернулись на баланс партнёра"
 
     async def to_channel(self, make, raise_errors: bool = False):
@@ -1608,14 +1660,98 @@ class App:
         return uid in config.admin_ids
 
     def at_free(self, uid: int) -> bool:
-        """Автоторговля без оплаты: админы, пока AUTOTRADE_ADMIN_FREE=1."""
-        return config.autotrade_admin_free and self.is_admin(uid)
+        """Автоторговля без отдельной оплаты: админы, пока AUTOTRADE_ADMIN_FREE=1, и (бот платный) все,
+        у кого оплачен доступ к боту — автоторговля входит в цену."""
+        return (config.autotrade_admin_free and self.is_admin(uid)) or (self.bot_paid() and self.has_access(uid))
+
+    # ── бот платный целиком: BOT_PRICE_USD за BOT_ACCESS_DAYS дней ─────────
+    @staticmethod
+    def bot_paid() -> bool:
+        return config.bot_price_usd > 0
+
+    def has_access(self, uid: int) -> bool:
+        """Можно пользоваться ботом: бот бесплатный, админ или доступ оплачен (дан /grant)."""
+        if not self.bot_paid() or self.is_admin(uid):
+            return True
+        until = getattr(self, "_access", {}).get(uid)
+        return bool(until and until > now())
+
+    def access_until(self, uid: int) -> datetime | None:
+        until = getattr(self, "_access", {}).get(uid)
+        return until if until and until > now() else None
+
+    async def load_access(self) -> None:
+        """При запуске: кто уже оплатил автоторговлю, получает доступ до конца оплаченного срока (один раз)."""
+        if self.bot_paid() and not await self.db.get_kv("access_migrated"):
+            n = await self.db.access_from_autotrade()
+            await self.db.set_kv("access_migrated", "1")
+            log.info("paid bot: %s users with paid auto trading got access until their paid date", n)
+        self._access = await self.db.access_map()
+
+    def access_price(self, days: int | None = None) -> float:
+        """Цена доступа в USDT: BOT_PRICE_USD за каждые BOT_ACCESS_DAYS дней (скидки за друзей нет)."""
+        n = max(1, round((days or config.bot_access_days) / max(1, config.bot_access_days)))
+        return round(config.bot_price_usd * n, 2)
+
+    async def paywall(self, chat_id: int, lang: str) -> None:
+        """Экран оплаты доступа к боту."""
+        if not config.usdt_wallet:
+            await self.bot.send_message(chat_id, t(lang, "pw_off"))
+            return
+        price = f"{self.access_price():g}"
+        await self.bot.send_message(chat_id, t(lang, "pw_text", price=price, days=config.bot_access_days),
+                                    reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                                        [_btn(t(lang, "pw_btn", price=price), "usdt:bot")]]))
+
+    async def grant_access(self, chat_id: int, uid: int, days: int, pay_text: str | None = None,
+                           tx: str | None = None) -> datetime:
+        """Доступ к боту на days дней (оплата или подарок админа); счета автоторговли — до того же числа."""
+        until = await self.db.extend_access(uid, days)
+        self._access[uid] = until
+        await self.db.sync_accounts_paid(uid, until)
+        lang = await self.lang_of(uid)
+        key = "pw_paid" if pay_text else "pw_granted"
+        await self._send(uid, lambda: self.bot.send_message(chat_id, t(lang, key, until=self.access_until_text(lang, until)),
+                                                            reply_markup=menu(lang)), always=True)
+        if pay_text:
+            await self.notify_admins_paid(uid, pay_text, f"🔓 Доступ к боту до {self.fmt_dt(until)}", tx)
+        return until
+
+    def access_until_text(self, lang: str, until: datetime) -> str:
+        return t(lang, "pw_forever") if until.year >= 2090 else self.fmt_dt(until)
+
+    async def access_billing(self) -> None:
+        """Бот платный: напоминание за сутки до конца доступа и сообщение, когда доступ закончился."""
+        if not self.bot_paid():
+            return
+        t0 = now()
+        for uid, until in list(self._access.items()):
+            if self.is_admin(uid) or until.year >= 2090:
+                continue
+            if t0 < until <= t0 + timedelta(days=1):
+                kind = "pw_expiring"
+            elif until <= t0 and t0 - until < timedelta(days=3):
+                kind = "pw_expired"
+            else:
+                continue
+            key = f"{kind}:{uid}:{until.isoformat()}"
+            if await self.db.get_kv(key):
+                continue
+            await self.db.set_kv(key, "1")
+            lang = await self.lang_of(uid)
+            price = f"{self.access_price():g}"
+            kb = InlineKeyboardMarkup(inline_keyboard=[[_btn(t(lang, "pw_btn", price=price), "usdt:bot")]]) \
+                if config.usdt_wallet else None
+            await self._send(uid, lambda u=uid, x=t(lang, kind, until=self.fmt_dt(until)), k=kb: self.bot.send_message(
+                u, x, reply_markup=k), always=True)
 
     def free_ids(self) -> frozenset:
         return frozenset(config.admin_ids) if config.autotrade_admin_free else frozenset()
 
     async def sub_status(self, uid: int, lang: str) -> str:
-        """Сигналы бесплатные для всех — подписки и пробного периода нет."""
+        """Бот бесплатный — сигналы для всех; платный — до какого числа оплачен доступ."""
+        if self.bot_paid() and (until := self.access_until(uid)) and not self.is_admin(uid):
+            return t(lang, "pw_status", until=self.access_until_text(lang, until))
         return t(lang, "st_free") if await self.db.get_user(uid) else t(lang, "st_start")
 
     def at_plan(self) -> tuple[int, int, int]:
@@ -1781,11 +1917,26 @@ class App:
         """Текст заявки. Есть счёт в одно касание (xRocket/CryptoBot) — только он, без адреса TRC20 и бирж
         (перевод на адрес по этой заявке бот всё равно засчитает); нет — оплата переводом USDT TRC20."""
         until = self.fmt_dt(datetime.fromtimestamp(o["expires_ms"] / 1000, timezone.utc))
+        access = o.get("account_id") == ACCESS_AID
         if o.get("cb_url") or o.get("xr_url"):
             amount = f"{price:g}" if price else usdt.fmt_usdt(o["amount"])
-            return t(lang, "usdt_onetap_order", days=o["days"], amount=amount, until=until)
-        return t(lang, "usdt_order", amount=usdt.fmt_usdt(o["amount"]), wallet=html.escape(config.usdt_wallet),
+            return t(lang, "pw_order_onetap" if access else "usdt_onetap_order", days=o["days"], amount=amount, until=until)
+        text = t(lang, "usdt_order", amount=usdt.fmt_usdt(o["amount"]), wallet=html.escape(config.usdt_wallet),
                  until=until, days=o["days"], tol=f"{config.usdt_tolerance:g}")
+        if access and "\n\n" in text:   # заголовок «Доступ к боту» вместо «Оплата автоторговли»
+            text = t(lang, "pw_order_head", days=o["days"]) + text[text.index("\n\n"):]
+        return text
+
+    async def order_price(self, uid: int, o: dict) -> float:
+        """Цена заявки в USDT: доступ к боту или автоторговля (с тарифами и скидкой за друзей)."""
+        if o.get("account_id") == ACCESS_AID:
+            return self.access_price(o["days"])
+        return await self.plan_price_for(uid, self.plan_months(o["days"]))
+
+    @staticmethod
+    def order_title(o: dict) -> str:
+        what = "Bot access" if o.get("account_id") == ACCESS_AID else "Auto trading"
+        return f"{what} · {o['days']} days · XAUUSD Gold"
 
     async def pay_invoices(self, o: dict, uid: int) -> dict:
         """Счета в одно касание (CryptoBot, xRocket — какие настроены) к заявке USDT."""
@@ -1797,7 +1948,7 @@ class App:
             return o
         try:
             inv = await xr.XRocketPay(config.xrocket_token, config.xrocket_api_url).create_invoice(
-                await self.plan_price_for(uid, self.plan_months(o["days"])), f"Auto trading · {o['days']} days · XAUUSD Gold",
+                await self.order_price(uid, o), self.order_title(o),
                 f"usdt:{o['id']}", (o["expires_ms"] - int(time.time() * 1000)) // 1000)
             if not inv.get("id") or not inv.get("link"):
                 raise xr.XRocketError(f"no id/link in {inv}")
@@ -1813,7 +1964,7 @@ class App:
             return o
         try:
             inv = await cb.CryptoPay(config.cryptobot_token, config.cryptobot_testnet).create_invoice(
-                await self.plan_price_for(uid, self.plan_months(o["days"])), f"Auto trading · {o['days']} days · XAUUSD Gold",
+                await self.order_price(uid, o), self.order_title(o),
                 f"usdt:{o['id']}", (o["expires_ms"] - int(time.time() * 1000)) // 1000)
             await self.db.usdt_set_cryptobot(o["id"], int(inv["invoice_id"]), inv["bot_invoice_url"])
         except Exception as e:  # noqa: BLE001
@@ -1823,13 +1974,17 @@ class App:
 
     async def usdt_new_order(self, chat_id: int, uid: int, lang: str, aid: int | None, months: int = 1) -> None:
         """Заявка на оплату USDT: уникальная сумма на USDT_ORDER_MIN минут (та же заявка, если уже открыта)."""
-        if aid is None:   # оплата подключения нового счёта — шаг воронки «открыл оплату»
+        if aid is None or aid == ACCESS_AID:   # оплата подключения / доступа — шаг воронки «открыл оплату»
             await self.db.funnel_mark(uid, "pay_open")
         pending = await self.db.usdt_pending()
-        # срок: months месяцев по тарифу USDT_PLANS (неизвестный — 1 месяц); та же заявка — на тот же счёт и срок
-        months = months if months in dict(usdt.parse_plans(config.usdt_plans)) else 1
-        days = config.usdt_days * months
-        price = await self.plan_price_for(uid, months)
+        if aid == ACCESS_AID:   # доступ ко всему боту: BOT_PRICE_USD за BOT_ACCESS_DAYS дней
+            days = config.bot_access_days
+            price = self.access_price(days)
+        else:
+            # срок: months месяцев по тарифу USDT_PLANS (неизвестный — 1 месяц); та же заявка — на тот же счёт и срок
+            months = months if months in dict(usdt.parse_plans(config.usdt_plans)) else 1
+            days = config.usdt_days * months
+            price = await self.plan_price_for(uid, months)
         for o in pending:
             if o["user_id"] == uid and o["account_id"] == aid and o["days"] == days:
                 o = await self.pay_invoices(o, uid)
@@ -1857,7 +2012,7 @@ class App:
         for o in await self.db.usdt_expire(now_ms):   # срок вышел — говорим подписчику
             lang = await self.lang_of(o["user_id"])
             await self._send(o["user_id"], lambda o=o, lang=lang: self.bot.send_message(
-                o["chat_id"], t(lang, "usdt_expired", amount=usdt.fmt_usdt(o["amount"]))))
+                o["chat_id"], t(lang, "usdt_expired", amount=usdt.fmt_usdt(o["amount"]))), always=True)
         # и просроченные: перевод, сделанный в последние минуты, подтверждается уже после срока заявки
         orders = await self.db.usdt_open(now_ms - USDT_LATE_MS)
         if not orders:
@@ -1919,6 +2074,9 @@ class App:
         await self.db.add_payment(uid, round(got / 10 ** (usdt.DECIMALS - 2)), "USDT", tx)
         self.spawn(self.ref_friend_paid(uid))
         self.spawn(self.ref_commission(uid, round(got / 10 ** (usdt.DECIMALS - 2)), tx))
+        if o["account_id"] == ACCESS_AID:   # оплачен доступ ко всему боту
+            await self.grant_access(o["chat_id"], uid, o["days"], pay_text=f"{usdt.fmt_usdt(got)} USDT ({via})", tx=tx)
+            return True
         try:
             await self.grant_paid(o["chat_id"], uid, o["account_id"], o["days"],
                                   pay_text=f"{usdt.fmt_usdt(got)} USDT ({via})", usdt_conn=True, tx=tx)
@@ -2005,6 +2163,9 @@ class App:
             hello += t(lang, "free_new")
         else:
             hello += await self.sub_status(uid, lang)
+        if not self.has_access(uid):   # бот платный, доступа нет — вместо меню экран оплаты
+            await self.paywall(chat_id, lang)
+            return
         await self.bot.send_message(chat_id, hello, reply_markup=menu(lang))
 
     # ── оповещения о цене ────────────────────────────────────────────────────
@@ -2187,7 +2348,7 @@ class App:
 
     async def ask_autotrade(self, chat_id: int, uid: int, lang: str) -> None:
         """Один раз спрашиваем подписчика, подключить ли бота к его счёту."""
-        if not self.autotrader:
+        if not self.autotrader or not self.has_access(uid):
             return
         u = await self.db.get_user(uid)
         if not u or u.get("autotrade_asked") or await self.db.get_trade_account(uid):
@@ -2266,7 +2427,7 @@ class App:
 
     def paid_line(self, uid: int, acc: dict, lang: str) -> str:
         """Строка «Оплачено до …» для счёта в меню автоторговли."""
-        if self.at_free(uid):
+        if config.autotrade_admin_free and self.is_admin(uid):
             return t(lang, "at_until_admin")
         until = self.db.paid_until(acc)
         return t(lang, "at_until", until=self.fmt_dt(until)) if until and until > now() else ""
@@ -2438,7 +2599,7 @@ class App:
         subs = await self.db.prop_subs()
         if not subs:
             return []
-        active = set(await self.db.active_user_ids())
+        active = {u for u in await self.db.active_user_ids() if self.has_access(u)}
         return [x for x in subs if x["user_id"] in active]
 
     async def ps_only_uids(self) -> set[int]:
@@ -2951,6 +3112,8 @@ class App:
         try:
             same = any(a["login"] == login and a["server"] == server for a in await self.db.user_accounts(uid))
             charge = not (paid_until or same or self.at_free(uid))   # новый счёт — одно оплаченное подключение
+            if not (paid_until or same) and self.bot_paid() and (acc_until := self.access_until(uid)):
+                paid_until = acc_until.isoformat()   # автоторговля входит в доступ — счёт оплачен до его конца
             bonus = usdt_days = 0
             if charge:   # сначала подключение, оплаченное в USDT (на USDT_DAYS дней)
                 usdt_days = await self.db.take_usdt_conn(uid)
@@ -3377,6 +3540,8 @@ class App:
                                        "/autotrade invite — спросить про автоторговлю всех, кого ещё не спрашивали\n"
                                        "/autotrade test — тестовая сделка мин. лотом на своём счёте (откроет и закроет)\n"
                                        "/grantauto &lt;user_id&gt; &lt;дней&gt; — выдать автоторговлю без оплаты\n"
+                                       "/grant &lt;user_id&gt; [дней] — доступ к платному боту бесплатно (без дней — бессрочно)\n"
+                                       "/revoke &lt;user_id&gt; — забрать доступ, /access — у кого доступ\n"
                                        "/usdt — заявки на оплату USDT, /usdtok &lt;номер&gt; — подтвердить вручную\n"
                                        "/refs — кто больше всех пригласил друзей\n"
                                        "/ads — реклама и воронка, /ads 7 — за 7 дней, /ads new &lt;метка&gt; — новая ссылка\n"
@@ -3492,7 +3657,7 @@ class App:
         async def do_broadcast(m: Message, state: FSMContext):
             await state.clear()
             uids = await self.db.all_user_ids()
-            n = await self.broadcast(uids, lambda u: m.copy_to(u))
+            n = await self.broadcast(uids, lambda u: m.copy_to(u), paid_only=False)
             posted = await self.to_channel(lambda cid, lang: m.copy_to(cid))
             await m.answer(f"📣 Отправлено: {n} из {len(uids)}" + (" и в канал" if posted else ""))
 
@@ -3773,7 +3938,13 @@ class App:
             if not config.usdt_wallet:
                 await c.answer(t(lang, "usdt_off"), show_alert=True)
                 return
-            if parts[1] == "new":
+            if parts[1] == "bot":   # оплата доступа ко всему боту
+                await c.answer()
+                await self.usdt_new_order(c.message.chat.id, uid, lang, ACCESS_AID)
+            elif parts[1] in ("new", "acc") and not self.has_access(uid):   # без доступа к боту — сначала он
+                await c.answer()
+                await self.paywall(c.message.chat.id, lang)
+            elif parts[1] == "new":
                 await c.answer()
                 months = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 1
                 await self.usdt_new_order(c.message.chat.id, uid, lang, None, months)
@@ -3894,8 +4065,55 @@ class App:
             until = await self.db.extend_autotrade(uid, days)
             await m.answer(f"🤖 {uid}: автоторговля до {self.fmt_dt(until)}")
             ulang = await self.lang_of(uid)
-            await self._send(uid, lambda: self.bot.send_message(uid, t(ulang, "at_paid_ok", until=self.fmt_dt(until))))
+            await self._send(uid, lambda: self.bot.send_message(uid, t(ulang, "at_paid_ok", until=self.fmt_dt(until))), always=True)
 
+
+        @r.message(Command("grant"))
+        async def grant_cmd(m: Message, command: CommandObject):
+            """Админ: доступ к платному боту без оплаты. /grant id [дней] (без дней — бессрочно)."""
+            if not self.is_admin(m.from_user.id):
+                return
+            args = (command.args or "").split()
+            if not args or not args[0].lstrip("-").isdigit() or (len(args) > 1 and not args[1].isdigit()):
+                await m.answer("Формат: /grant &lt;user_id&gt; [дней]\nБез дней — бесплатно бессрочно. "
+                               "Забрать доступ: /revoke &lt;user_id&gt;. Список: /access")
+                return
+            uid = int(args[0])
+            if not await self.db.get_user(uid):
+                await m.answer("Пользователь не найден (он должен нажать /start)")
+                return
+            days = int(args[1]) if len(args) > 1 else 36500
+            until = await self.grant_access(uid, uid, days)
+            await m.answer(f"🎁 {uid}: доступ к боту до {self.access_until_text('ru', until)}")
+
+        @r.message(Command("revoke"))
+        async def revoke_cmd(m: Message, command: CommandObject):
+            if not self.is_admin(m.from_user.id):
+                return
+            arg = (command.args or "").strip()
+            if not arg.lstrip("-").isdigit():
+                await m.answer("Формат: /revoke &lt;user_id&gt;")
+                return
+            uid = int(arg)
+            await self.db.set_access(uid, None)
+            self._access.pop(uid, None)
+            await m.answer(f"🔒 {uid}: доступ к боту закрыт (счета автоторговли отключатся, когда кончится их оплата)")
+
+        @r.message(Command("access"))
+        async def access_list(m: Message):
+            if not self.is_admin(m.from_user.id):
+                return
+            t0 = now()
+            rows = sorted(((u, d) for u, d in self._access.items() if d > t0), key=lambda x: x[1])
+            head = (f"🔓 <b>Доступ к боту</b>: {self.access_price():g} USDT за {config.bot_access_days} дн."
+                    if self.bot_paid() else "🔓 Бот бесплатный (BOT_PRICE_USD=0)")
+            lines = []
+            for uid, d in rows[:100]:
+                u = await self.db.get_user(uid) or {}
+                name = html.escape(u.get("first_name") or "—") + (f" @{html.escape(u['username'])}" if u.get("username") else "")
+                lines.append(f"• {name} (id {uid}) — до {self.access_until_text('ru', d)}")
+            await m.answer(head + f"\nС доступом: {len(rows)}\n\n" + ("\n".join(lines) or "пока никого")
+                           + "\n\nДать бесплатно: /grant &lt;id&gt; [дней], забрать: /revoke &lt;id&gt;")
 
         @r.message(F.text.in_(variants("btn_chart")))
         @r.message(Command("chart"))
@@ -4858,6 +5076,8 @@ class App:
         exempt = frozenset(config.admin_ids)
         for acc in await self.db.autotrade_expiring(timedelta(days=1), exempt):
             uid, until = acc["user_id"], acc["paid_until"]
+            if self.bot_paid():   # автоторговля входит в доступ к боту — напоминает access_billing
+                continue
             key = f"at_remind:{acc['id']}:{until}"
             if await self.db.get_kv(key):
                 continue
@@ -4879,6 +5099,7 @@ class App:
     async def autotrade_billing_loop(self) -> None:
         while True:
             try:
+                await self.access_billing()
                 await self.autotrade_billing()
             except Exception:  # noqa: BLE001
                 log.exception("autotrade billing")
@@ -4931,6 +5152,7 @@ class App:
 
     async def run(self) -> None:
         await self.db.connect()
+        await self.load_access()
         # поправка /offset — к цене Swissquote; старая (manual_offset) была к gold-api.com и сюда не подходит
         mo = await self.db.get_kv("manual_offset_sq")
         if mo and isinstance(self.provider, Failover):

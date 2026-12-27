@@ -2128,4 +2128,12 @@ for _code, _txt in {
     if _code in TEXTS:
         TEXTS[_code]["usdt_btn_onetap"] = _txt
 
+# бот платный целиком (BOT_PRICE_USD) — экран оплаты, продление, доступ от админа
+from .texts_paid import PAID as _PAID  # noqa: E402
+for _code, _texts in _PAID.items():
+    if _code in LOCALES:   # новые языки: перевод в своём модуле, как остальные их тексты
+        LOCALES[_code].TEXTS.update(_texts)
+    if _code in TEXTS:
+        TEXTS[_code].update(_texts)
+
 LANG_BUTTONS = tuple((code, TEXTS[code]["lang_name"]) for code in LANGS)

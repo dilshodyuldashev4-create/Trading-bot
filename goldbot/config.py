@@ -255,6 +255,11 @@ class Config:
     # не больше STARS_INVOICE_MAX ⭐, поэтому оплата идёт частями: за раз — столько дней, сколько помещается в лимит
     # (не больше AUTOTRADE_DAYS), по той же цене в месяц. Старые AUTOTRADE_PRICE_STARS / AUTOTRADE_PRICE_USD не действуют.
     autotrade_month_usd: float = float(os.getenv("AUTOTRADE_MONTH_USD", "500"))
+    # бот платный целиком: BOT_PRICE_USD USDT за BOT_ACCESS_DAYS дней — сигналы, проп-сигналы, отчёты, разбор
+    # графика, мини-приложение и автоторговля (входит в цену). Без оплаты бот показывает только экран оплаты.
+    # Бесплатно: админам и тем, кому админ дал доступ командой /grant. 0 — бот бесплатный, как раньше.
+    bot_price_usd: float = float(os.getenv("BOT_PRICE_USD", "1000") or 0)
+    bot_access_days: int = int(os.getenv("BOT_ACCESS_DAYS", "30") or 30)
     stars_per_usd: float = float(os.getenv("STARS_PER_USD", "50"))
     stars_invoice_max: int = int(os.getenv("STARS_INVOICE_MAX", "10000"))
     autotrade_days: int = int(os.getenv("AUTOTRADE_DAYS", "30"))
