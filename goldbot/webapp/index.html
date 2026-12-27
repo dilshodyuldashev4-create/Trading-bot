@@ -613,7 +613,7 @@ async function api(path, body) {
   const r = await fetch("api/" + path, { method: "POST", headers: { "Content-Type": "application/json", "X-Init-Data": tg?.initData || "" }, body: JSON.stringify(body || {}) });
   if (r.status === 401) throw new Error("auth");
   const j = await r.json().catch(() => ({}));
-  if (!r.ok || j.error) throw new Error(j.error || "http " + r.status);
+  if (!r.ok || j.error) { const e = new Error(j.error || "http " + r.status); e.text = j.text; throw e; }
   return j;
 }
 async function call(path, body, okMsg) {
@@ -1440,7 +1440,7 @@ async function tick() {
 
 async function load() {
   try { const first = !S; apply(await api("state")); if (first) { loadLearn(); render(page); } $("#splash").classList.add("off"); }
-  catch (e) { $("#splashText").textContent = e.message === "auth" ? (T.auth_error || "Откройте приложение из бота в Telegram · Open the app from the bot") : "⚠️ " + (T.error || "Error"); }
+  catch (e) { $("#splashText").textContent = e.message === "paywall" && e.text ? e.text : e.message === "auth" ? (T.auth_error || "Откройте приложение из бота в Telegram · Open the app from the bot") : "⚠️ " + (T.error || "Error"); }
 }
 if (tg) {
   tg.ready(); tg.expand();

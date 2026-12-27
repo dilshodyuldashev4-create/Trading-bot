@@ -231,6 +231,10 @@ class WebApp:
             code = (tg.get("language_code") or "").split("-")[0]
             await db.set_lang(uid, code if code in LANGS else "en" if code else "ru")
             u = await db.get_user(uid)
+        if not self.app.has_access(uid):   # бот платный, доступ не оплачен — приложение показывает экран оплаты
+            lang = norm(u.get("lang"))
+            text = plain(t(lang, "pw_text", price=f"{self.app.access_price():g}", days=config.bot_access_days))
+            raise web.HTTPForbidden(text=json.dumps({"error": "paywall", "text": text}), content_type="application/json")
         return uid, {**u, "tg": tg}
 
     @staticmethod
