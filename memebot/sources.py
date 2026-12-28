@@ -28,6 +28,27 @@ QUOTES = {"So11111111111111111111111111111111111111112", "EPjFWdd5AufqSSqeM2qN1x
 MIN_GAP = {"gt": 8.0, "ds": 0.25, "rug": 1.0, "goplus": 2.0, "gpa": 2.0, "hp": 0.5, "jup": 1.0, "x": 1.0}
 
 
+def honest_liq(pair: dict) -> float | None:
+    """Сколько денег на самом деле в пуле DexScreener, $ (обе стороны по честной цене).
+
+    DexScreener считает liquidity.usd как «токены × цена + монета сети × её цена». Когда из пула вынули почти все
+    SOL/BNB/ETH и последняя сделка прошла по дикой цене, токенная сторона стоит миллионы на бумаге, а продать не
+    за что (SKYNET: $49 млн «ликвидности» при 0.0001 SOL в пуле). Честно — по второй стороне: её деньги ×2.
+    liquidity.usd = 0 — это ноль, а не «неизвестно»; нет поля liquidity — неизвестно (None)."""
+    lq = pair.get("liquidity")
+    if not isinstance(lq, dict) or lq.get("usd") is None:
+        return None
+    usd = float(lq.get("usd") or 0)
+    try:
+        native, price_usd, quote = float(pair.get("priceNative") or 0), float(pair.get("priceUsd") or 0), lq.get("quote")
+    except (TypeError, ValueError):
+        return usd
+    if quote is None or native <= 0 or price_usd <= 0:
+        return usd
+    quote_usd = float(quote) * price_usd / native      # priceUsd / priceNative = цена монеты второй стороны в $
+    return min(usd, 2 * quote_usd)
+
+
 class Api:
     def __init__(self, session: aiohttp.ClientSession, x_bearer: str = ""):
         self.s = session
@@ -95,7 +116,7 @@ class Api:
                 key = next((x for x in part if x.lower() == t.lower()), None)
                 if not key or not p.get("priceUsd"):
                     continue
-                liq = float((p.get("liquidity") or {}).get("usd") or 0) or None
+                liq = honest_liq(p)
                 if key in out and (out[key]["liq"] or 0) >= (liq or 0):
                     continue
                 tx = p.get("txns") or {}
@@ -111,7 +132,7 @@ class Api:
                 key = next((t for t in part if t.lower() == str(a.get("address", "")).lower()), None)
                 if key and a.get("price_usd"):
                     liq = a.get("total_reserve_in_usd")
-                    out[key] = {"price": float(a["price_usd"]), "liq": float(liq) if liq else None,
+                    out[key] = {"price": float(a["price_usd"]), "liq": float(liq) if liq is not None else None,
                                 "pair": None, "sellers": None, "buys": None}
         return out
 

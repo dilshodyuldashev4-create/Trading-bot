@@ -39,6 +39,13 @@ def impact_pct(usd: float, liq: float | None) -> float:
     return min(100.0, 200.0 * usd / liq)
 
 
+def pool_out_usd(gross: float, liq: float) -> float:
+    """Сколько $ реально выйдет из пула x·y=k, если продать токенов на gross $ по текущей цене.
+    Во второй стороне пула liq/2 $ — больше этого не получить никогда, как бы высоко ни стояла цена."""
+    half = liq / 2.0
+    return half * gross / (half + gross) if half > 0 and gross > 0 else 0.0
+
+
 def side_cost_pct(chain: str, dex: str, rule: str, usd: float, liq: float | None, tax: float = 0.0,
                   buy: bool = True) -> float:
     pct = DEX_FEE.get(dex, DEFAULT_DEX_FEE) + BOT_FEE + USDT_SWAP + tax + impact_pct(usd, liq)
@@ -75,6 +82,7 @@ class Position:
     last_liq: float | None = None
     last_seen: float | None = None
     events: list = field(default_factory=list)
+    honest: bool = False        # открыта после исправления учёта (28.12.2026): пик и продажи — по деньгам в пуле
 
     @property
     def mult(self) -> float:
@@ -98,11 +106,17 @@ class Position:
 
     def _proceeds(self, frac: float, price: float, liq: float | None) -> tuple[float, float]:
         gross = self.tokens * frac * price
+        if liq is None:                 # источник не знает ликвидность — берём последнюю известную
+            liq = self.last_liq if self.last_liq is not None else self.entry_liq
         if liq is not None and liq < MIN_SELL_LIQ:
             return 0.0, 0.0
-        cost = side_cost_pct(self.chain, self.dex, self.rule, gross, liq, self.sell_tax, buy=False)
         gas = GAS_USD.get(self.chain, 0.2) + (0.0 if self.approved else APPROVE_USD.get(self.chain, 0.0))
-        return max(0.0, gross * (1 - cost / 100.0)), gas
+        fees = DEX_FEE.get(self.dex, DEFAULT_DEX_FEE) + BOT_FEE + USDT_SWAP + self.sell_tax
+        if liq is None:                 # ликвидность не знали никогда — прежний приблизительный учёт
+            cost = side_cost_pct(self.chain, self.dex, self.rule, gross, liq, self.sell_tax, buy=False)
+            return max(0.0, gross * (1 - cost / 100.0)), gas
+        # продажа в пул x·y=k: выйдет не больше, чем лежит во второй стороне пула
+        return max(0.0, pool_out_usd(gross, liq) * (1 - min(fees, 100.0) / 100.0)), gas
 
     def _sell(self, frac: float, price: float, liq: float | None, why: str, now: float):
         frac = min(frac, self.left)
@@ -113,6 +127,8 @@ class Position:
             self.cash += usd
             self.gas += gas
             self.approved = True
+            if self.last_liq is not None:   # деньги ушли из пула: следующей продаже достанется меньше
+                self.last_liq = max(0.0, self.last_liq - 2 * usd)
         self.left -= frac
         self.events.append((now, why, round(price / self.entry_price, 2), round(usd, 2)))
         if self.left <= 1e-9:
@@ -137,34 +153,34 @@ class Position:
         self.last_price, self.last_seen = price, now
         if liq is not None:
             self.last_liq = liq
-        self.peak = max(self.peak, price)
-        for m in (10, 100, 1000):
-            if prev_peak < m <= self.peak_mult:
-                out.append(f"x{m}")
         mult = price / self.entry_price
         if (liq is not None and self.entry_liq and liq < self.entry_liq * RUG_LIQ and mult < 0.2) or \
                 (liq is not None and liq < MIN_SELL_LIQ):
             self.left = 0.0
             self._close("вынули ликвидность", now)
-            return out
+            return out              # цена из пустого пула — не пик: продать по ней нельзя
+        self.peak = max(self.peak, price)
+        for m in (10, 100, 1000):
+            if prev_peak < m <= self.peak_mult:
+                out.append(f"x{m}")
         if not self.took2 and mult >= TAKE2:
             self.took2 = True
-            self._sell(0.5, price, liq, "x2: продана половина", now)
+            self._sell(0.5, price, self.last_liq, "x2: продана половина", now)
         if self.status == "open" and not self.took10 and mult >= TAKE10:
             self.took10 = True
-            self._sell(0.25, price, liq, "x10: продана четверть", now)
+            self._sell(0.25, price, self.last_liq, "x10: продана четверть", now)
         if self.status != "open":
             return out
         if self.took10:
             if price <= self.peak * TRAIL:
-                self._sell(1.0, price, liq, f"после пика x{self.peak_mult:.0f} цена упала вдвое", now)
+                self._sell(1.0, price, self.last_liq, f"после пика x{self.peak_mult:.0f} цена упала вдвое", now)
         elif self.took2:
             if mult <= 1.0:
-                self._sell(1.0, price, liq, "после x2 цена вернулась ко входу", now)
+                self._sell(1.0, price, self.last_liq, "после x2 цена вернулась ко входу", now)
         elif mult <= STOP_MULT:
-            self._sell(1.0, price, liq, "стоп −70 %", now)
+            self._sell(1.0, price, self.last_liq, "стоп −70 %", now)
         if self.status == "open" and now - self.opened_at >= max_hold_sec:
-            self._sell(1.0, price, liq, "прошло 7 дней", now)
+            self._sell(1.0, price, self.last_liq, "прошло 7 дней", now)
         return out
 
 
@@ -174,5 +190,6 @@ def open_position(chain: str, token: str, symbol: str, rule: str, dex: str, stak
     tokens = stake * (1 - cost / 100.0) / price
     p = Position(chain=chain, token=token, symbol=symbol, rule=rule, dex=dex, stake=stake, entry_price=price,
                  entry_liq=liq, tokens=tokens, opened_at=now, buy_tax=buy_tax, sell_tax=sell_tax,
-                 gas=GAS_USD.get(chain, 0.2), peak=price, last_price=price, last_liq=liq, last_seen=now)
+                 gas=GAS_USD.get(chain, 0.2), peak=price, last_price=price, last_liq=liq, last_seen=now,
+                 honest=True)
     return p

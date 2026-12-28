@@ -252,5 +252,56 @@ class ReportTest(unittest.TestCase):
             self.assertIn("создатель уже выпустил N токенов (конвейер) — 1", text)
 
 
+class HonestPoolTest(unittest.TestCase):
+    """28.12.2026: minecat +$50 727 (пик x22690) и SKYNET — цена из опустошённого пула при $0 денег в нём."""
+
+    def test_honest_liq_from_quote_side(self):
+        from memebot.sources import honest_liq
+        # SKYNET 7s2M…: DexScreener пишет $49 млн ликвидности, а SOL в пуле 0.0001
+        skynet = {"priceUsd": "1508.015", "priceNative": "11.6",
+                  "liquidity": {"usd": 49130417.88, "base": 32579, "quote": 0.0001042}}
+        self.assertLess(honest_liq(skynet), 1.0)
+        # обычный пул: обе стороны равны — ничего не меняется
+        ok = {"priceUsd": "0.000062", "priceNative": "0.000000477",
+              "liquidity": {"usd": 23088.06, "base": 186154839, "quote": 125.5844}}
+        self.assertAlmostEqual(honest_liq(ok), 23088.06, delta=1.0)
+        # «0 $» — это ноль, а не «неизвестно»; без поля liquidity — неизвестно
+        self.assertEqual(honest_liq({"priceUsd": "0.42", "priceNative": "0.003",
+                                     "liquidity": {"usd": 0, "quote": 3.5e-08}}), 0.0)
+        self.assertIsNone(honest_liq({"priceUsd": "0.000006"}))
+
+    def test_empty_pool_is_not_a_peak(self):
+        p = pos(chain="solana", liq=20_000)
+        p.update(22690.0, 0.0, 60, 7 * DAY)          # дикая цена, а в пуле пусто
+        self.assertEqual(p.status, "closed")
+        self.assertEqual(p.reason, "вынули ликвидность")
+        self.assertLess(p.peak_mult, 2)
+        self.assertLess(p.pnl(), 0)
+
+    def test_sale_capped_by_pool_money(self):
+        p = pos(chain="solana", liq=20_000)
+        p.update(1.5, 20_000, 60, 7 * DAY)
+        p.update(5000.0, 400.0, 120, 7 * DAY)       # x5000, но в пуле всего $200 второй стороны
+        self.assertLessEqual(p.cash + p.value(), 200.0)
+        p2 = pos(chain="solana", liq=20_000)
+        p2.update(5000.0, None, 60, 7 * DAY)        # ликвидность неизвестна — берётся последняя известная
+        self.assertLessEqual(p2.cash + p2.value(), 10_000.0)
+
+    def test_old_suspect_rows_flagged_in_report(self):
+        from dataclasses import replace
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "m.db")
+            s = Store(path)
+            fake = replace(pos("all", chain="solana"), symbol="minecat", honest=False, peak=22690.0,
+                           cash=50_000.0, status="closed")
+            s.add_position(fake)
+            s.add_position(pos("all", chain="solana"))
+            s.commit()
+            text = build_report(path)
+            self.assertIn("Под сомнением 1 шт.", text)
+            self.assertIn("minecat x22690", text)
+            self.assertNotIn("Лучшая: minecat", text)
+
+
 if __name__ == "__main__":
     unittest.main()

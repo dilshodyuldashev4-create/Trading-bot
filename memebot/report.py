@@ -28,6 +28,14 @@ def _spaced(reason: str) -> str:
     return re.sub(r"(?<![A-Za-z])N(?=[^\s,.)])", "N ", reason)
 
 
+SUSPECT_PEAK = 100.0   # до исправления 28.12.2026 пик считался и по ценам из пустых пулов — такие сделки под сомнением
+
+
+def suspect(p: Position) -> bool:
+    """Старая сделка (до честного учёта), у которой пик от x100: пик и продажи могли быть по цене из пустого пула."""
+    return not p.honest and p.peak_mult >= SUSPECT_PEAK
+
+
 def summarize(positions: list[Position]) -> dict:
     spent = sum(p.spent() for p in positions)
     back = sum(p.cash + p.value() for p in positions)
@@ -65,6 +73,12 @@ def build_report(db_path: str, since: float | None = None) -> str:
         lines.append(f"\n<b>{title}</b>")
         lines.append(f"Покупок {s['n']} (открыто {s['open']}), вложено ${s['spent']:.0f}, итог {_money(s['pnl'])} "
                      f"({s['pct']:+.0f} %)")
+        bad = [p for p in rp if suspect(p)]
+        if bad:
+            clean = summarize([p for p in rp if not suspect(p)])
+            lines.append(f"⚠️ Под сомнением {len(bad)} шт. (до 28.12 пик считался по цене пустого пула: "
+                         + ", ".join(f"{p.symbol} x{p.peak_mult:.0f}" for p in sorted(bad, key=lambda p: -p.peak_mult)[:3])
+                         + f"). Без них итог {_money(clean['pnl'])} ({clean['pct']:+.0f} %)")
         lines.append(f"Доходили до x2: {s['x2']}, x10: {s['x10']}, x100: {s['x100']}, x1000: {s['x1000']}. "
                      f"В ноль: {s['zero']}, вынули ликвидность: {s['rug']}")
         per_chain = []
@@ -75,7 +89,7 @@ def build_report(db_path: str, since: float | None = None) -> str:
                 per_chain.append(f"{cname} {cs['n']} шт. {cs['pct']:+.0f} %")
         if per_chain:
             lines.append(" · ".join(per_chain))
-        b = s["best"]
+        b = max((p for p in rp if not suspect(p)), key=lambda p: p.pnl(), default=None)
         if b and b.pnl() > 0:
             lines.append(f"Лучшая: {b.symbol} ({CHAINS.get(b.chain, b.chain)}) пик x{b.peak_mult:.1f}, {_money(b.pnl())}")
     if rejects:
