@@ -92,8 +92,10 @@ class Config:
             "STRATEGY_RISK", "squeeze:1.5,donchian_h1:1.5,days5:1.5,amd:1.5,kama_h4:1.5,klinger_h4:1.5,"
                              "pdl:1.5,re:1.5,asia:0.6,liq_m15:0.6,donchian:0.6").split(",") if ":" in x)})
     # потолок множителя лота (согласие × объём × вес стратегии): не больше SIZE_CAP % риска при базовом 1 %
-    # (reports/trade_0112_research.md: ×1.5 — худший день −6.7 % вместо −9.1 %, прибыль +675 % вместо +884 %); 0 — без потолка
-    size_cap: float = float(os.getenv("SIZE_CAP", "1.5"))
+    # (reports/trade_0112_research.md: ×1.5 — худший день −6.7 % вместо −9.1 %, прибыль +675 % вместо +884 %); 0 — без потолка.
+    # С 29.12.2026 — 2: +1180 % вместо +983 %, просадка 25.6 % вместо 22.5 %, лучше на обеих половинах истории
+    # (reports/profit7_research.md). Проп-счета не затрагивает
+    size_cap: float = float(os.getenv("SIZE_CAP", "2"))
     # рынок подтвердил направление (reports/profit6_research.md): в ту же сторону открыта сделка в прибыли ≥ CONFIRM_R
     # её стопа — лот нового сигнала × CONFIRM_SIZE (потолок SIZE_CAP тот же). +823 % против +781 %; × 2 вместо × 1.5 —
     # с 22.12.2026 (reports/profit7_research.md). 1 — выключить

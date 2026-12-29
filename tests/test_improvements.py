@@ -86,7 +86,7 @@ class AdxAndConfluenceTests(unittest.TestCase):
         self.assertEqual(c.strategy_risk["re"], 1.5)
         self.assertIn("amd", c.trend_tp_keys)
         self.assertEqual(c.confirm_size, 2.0)
-        self.assertEqual(c.size_cap, 1.5)                               # потолок риска сделки не меняли
+        self.assertEqual(c.size_cap, 2.0)                               # потолок риска сделки 2 % с 29.12.2026
 
 
 class PropOnlySignalsTests(unittest.TestCase):
