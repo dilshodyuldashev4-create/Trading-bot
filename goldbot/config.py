@@ -251,6 +251,14 @@ class Config:
     # спокойный, обычный, смелый. Пусто — выбора нет, у всех AUTOTRADE_RISK_PCT
     autotrade_risk_choices: tuple[float, ...] = tuple(
         float(x) for x in os.getenv("AUTOTRADE_RISK_CHOICES", "0.5,1,2").replace(" ", "").split(",") if x)
+    # режим «🚀 Разгон» обычного счёта (кнопка в меню автоторговли, reports/boost_research.md): риск BOOST_RISK_PCT %
+    # на сделку с ростом лота от средств, не больше BOOST_MAX_OPEN сделок бота сразу; баланс вырос в BOOST_GOAL_X раз —
+    # разгон выключается сам (цель), упал на BOOST_STOP_PCT % от начала — тоже (защита). Риск выше 2 % по бэктесту
+    # хуже: ×10 реже, слив чаще. BOOST_RISK_PCT=0 — кнопки нет
+    boost_risk_pct: float = float(os.getenv("BOOST_RISK_PCT", "2"))
+    boost_max_open: int = int(os.getenv("BOOST_MAX_OPEN", "3"))
+    boost_goal_x: float = float(os.getenv("BOOST_GOAL_X", "10"))
+    boost_stop_pct: float = float(os.getenv("BOOST_STOP_PCT", "50"))
     autotrade_symbol: str = os.getenv("AUTOTRADE_SYMBOL", "")       # пусто — бот сам находит XAUUSD/GOLD у брокера
     # автоторговля платная: AUTOTRADE_MONTH_USD долларов за 30 дней (админам бесплатно), оплата Telegram Stars по
     # курсу STARS_PER_USD (1000 ⭐ подписчик покупает ≈ за $20 → 50 ⭐ за $1; $500 ≈ 25 000 ⭐). Один счёт Telegram —
