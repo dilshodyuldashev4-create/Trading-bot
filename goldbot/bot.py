@@ -42,7 +42,7 @@ from . import daily_report as dr
 from . import prop as pr
 from . import prop_signals as ps
 from .tg_safe import StaleCallbackMiddleware
-from .autotrade import fmt_pnl, summarize_results, split_volume, BROKERS, AutoTrader, BrokerMarket, MetaApi, MetaApiError, demo_servers, sl_tp_dist
+from .autotrade import fmt_pnl, summarize_results, split_volume, BROKERS, AutoTrader, BrokerMarket, MetaApi, MetaApiError, demo_servers, sl_tp_dist, CENT_CURRENCIES
 from .config import config
 from .db import DB, now
 from .chart import render_signal, render_stats
@@ -287,6 +287,8 @@ def trade_error_text(lang: str, error: str) -> str:
         return t(lang, "at_e_day_loss", n=config.autotrade_day_losses)
     if error == "DAY_SIDE":
         return t(lang, "at_e_day_side")
+    if error == "BOOST_MAX":
+        return t(lang, "at_e_boost_max", n=config.boost_max_open)
     if error == "PROP_SIDE":
         return t(lang, "at_e_prop_side")
     if error in ("NO_MONEY", "TRADE_RETCODE_NO_MONEY"):
@@ -298,6 +300,7 @@ def trade_error_text(lang: str, error: str) -> str:
     return html.escape(error)[:150]
 
 
+BOOST_TYPICAL_STOP = 9.0   # обычный стоп сигнала, $ (медиана бэктеста): 0.01 лота золота рискует ≈ $9
 USDT_LATE_MS = 6 * 3600_000   # перевод после срока заявки ещё засчитываем 6 ч (сумма всё это время занята)
 STARS_SAFE_MAX = 2500   # столько ⭐ в одном счёте Telegram принимает точно; больше — если позволяет лимит Telegram
 
@@ -598,7 +601,9 @@ class App:
                                          spread_wait=config.autotrade_spread_wait,
                                          prop_milestones=config.prop_milestones,
                                          day_losses=config.autotrade_day_losses, day_side=config.autotrade_day_side,
-                                         dd_pct=config.autotrade_dd_pct, dd_mult=config.autotrade_dd_mult)
+                                         dd_pct=config.autotrade_dd_pct, dd_mult=config.autotrade_dd_mult,
+                                         boost_risk_pct=config.boost_risk_pct, boost_max_open=config.boost_max_open,
+                                         boost_goal_x=config.boost_goal_x, boost_stop_pct=config.boost_stop_pct)
         if self.autotrader and config.market_from_broker:
             # анализ по графику брокера с подключённого счёта админа; запасной — прежний источник
             self.provider = Failover(BrokerMarket(self.autotrader.api, self.market_account), self.provider,
@@ -2309,14 +2314,56 @@ class App:
             if r.uid in multi:
                 text = t(lang, "at_acc_prefix", login=html.escape(r.login)) + text
             await self._send(r.uid, lambda u=r.uid, x=text: self.bot.send_message(u, x))
+        await self.boost_notify()
         log.info("autotrade #%s: %s opened, %s failed", s.id, sum(r.ok for r in results),
                  sum(not r.ok for r in results))
         failed = [r for r in results if not r.ok and r.error not in ("DUPLICATE", "SENT", "EMPTY", "NO_MONEY", "SPREAD", "DAY_LOSS", "DAY_SIDE",
-                                                                     "PROP_SIDE")]
+                                                                     "PROP_SIDE", "BOOST_MAX")]
         if failed:   # админу — на каких счетах сделка не открылась и почему
             lines = [f"• {html.escape(r.login or str(r.uid))} (id {r.uid}): {html.escape(r.error)}" for r in failed[:20]]
             await self.notify_admins(f"⚠️ <b>Сигнал #{s.id}: сделка не открылась на {len(failed)} счетах</b>\n"
                                      + "\n".join(lines))
+
+    async def boost_notify(self) -> None:
+        """«Разгон» выключился сам (цель достигнута или сработала защита) — сообщаем подписчику."""
+        if not self.autotrader:
+            return
+        events, self.autotrader.boost_events[:] = list(self.autotrader.boost_events), []
+        langs = await self.db.user_langs()
+        for e in events:
+            lang = norm(langs.get(e["uid"]))
+            cur = html.escape(e.get("currency") or "")
+            text = t(lang, f"at_boost_{e['kind']}", login=html.escape(e["login"]),
+                     start=f"{e['start']:,.2f}".replace(",", " "), balance=f"{e['balance']:,.2f}".replace(",", " "),
+                     cur=cur, x=f"{e['balance'] / e['start']:.1f}" if e["start"] else "—")
+            await self._send(e["uid"], lambda u=e["uid"], x=text: self.bot.send_message(u, x))
+
+    async def boost_toggle(self, chat_id: int, lang: str, acc: dict) -> None:
+        """Кнопка «🚀 Разгон»: включает режим от текущего баланса или выключает его."""
+        at = self.autotrader
+        login = html.escape(acc["login"])
+        if at.boosting(acc):
+            await self.db.set_boost(acc["id"], None)
+            await self.bot.send_message(chat_id, t(lang, "at_boost_off", login=login,
+                                                   risk=f"{at.account_risk({**acc, 'boost_start': None}):g}"))
+            return
+        st = await at.status(acc["id"]) or {}
+        bal = st.get("balance")
+        if bal is None or float(bal) <= 0:
+            await self.bot.send_message(chat_id, t(lang, "at_boost_nobal", login=login))
+            return
+        bal = float(bal)
+        goal = await at.boost_on(acc, bal)
+        cur = st.get("currency") or ""
+        f = lambda x: f"{x:,.2f}".replace(",", " ")  # noqa: E731
+        text = t(lang, "at_boost_on", login=login, risk=f"{config.boost_risk_pct:g}", n=config.boost_max_open,
+                 start=f(bal), goal=f(goal), stop=f(bal * (1 - config.boost_stop_pct / 100)), cur=html.escape(cur),
+                 x=f"{config.boost_goal_x:g}", pct=f"{config.boost_stop_pct:g}")
+        usd = bal / 100 if cur in CENT_CURRENCIES else bal
+        min_risk = BOOST_TYPICAL_STOP / usd * 100 if usd > 0 else 100   # 0.01 лота при обычном стопе ≈ $9
+        if cur not in CENT_CURRENCIES and min_risk > config.boost_risk_pct * 2:
+            text += t(lang, "at_boost_small", risk=f"{min_risk:.0f}")
+        await self.bot.send_message(chat_id, text)
 
     async def multi_users(self) -> set[int]:
         """Подписчики с несколькими счетами — в их сообщениях указываем номер счёта."""
@@ -2390,6 +2437,10 @@ class App:
             else:
                 block += t(lang, "at_acc_risk", risk=f"{self.autotrader.account_risk(acc):g}",
                            max_lot=f"{config.autotrade_max_lot:g}")
+                if self.autotrader.boosting(acc):
+                    block += t(lang, "at_boost_line", start=f"{float(acc['boost_start']):,.2f}".replace(",", " "),
+                               goal=f"{float(acc.get('boost_goal') or 0):,.2f}".replace(",", " "),
+                               cur=html.escape(acc.get("currency") or ""))
             block += real_result_line(lang, [r for r in results if r["account_id"] == acc["id"]])
             blocks.append(block + self.paid_line(uid, acc, lang))
             login, aid = acc["login"], acc["id"]
@@ -2401,6 +2452,10 @@ class App:
             if acc.get("prop_plan") not in pr.PLANS and config.autotrade_risk_choices:
                 rows.append([_btn(t(lang, "btn_risk_acc", login=login,
                                     risk=f"{self.autotrader.account_risk(acc):g}"), f"at:risk:{aid}")])
+            if acc.get("prop_plan") not in pr.PLANS and config.boost_risk_pct > 0:
+                on = self.autotrader.boosting(acc)
+                rows.append([_btn(t(lang, "at_boost_btn_on" if on else "at_boost_btn_off", login=login),
+                                  f"at:boost:{aid}")])
             rows.append([_btn(t(lang, "btn_disc_acc", login=login), f"at:disc:{aid}")])
         text = t(lang, "at_header", n=len(accs)) + "\n\n" + "\n\n".join(blocks)
         if not self.at_free(uid):
@@ -4357,6 +4412,11 @@ class App:
                 acc = await self.db.get_account(int(arg)) if arg.isdigit() else None
                 if acc and acc["user_id"] == uid and acc.get("prop_plan") not in pr.PLANS:
                     await self.risk_menu(chat, lang, acc)
+            elif action == "boost":   # «🚀 Разгон»: одна кнопка включает и выключает
+                acc = await self.db.get_account(int(arg)) if arg.isdigit() else None
+                if acc and acc["user_id"] == uid and acc.get("prop_plan") not in pr.PLANS and config.boost_risk_pct > 0:
+                    await self.boost_toggle(chat, lang, acc)
+                    await self.autotrade_menu(chat, uid, lang)
             elif action == "setrisk" and len(parts) > 3:
                 acc = await self.db.get_account(int(arg)) if arg.isdigit() else None
                 try:

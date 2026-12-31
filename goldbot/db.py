@@ -313,6 +313,11 @@ class DB:
         cur = await self.conn.execute("PRAGMA table_info(trade_accounts)")
         if "risk_pct" not in [r[1] for r in await cur.fetchall()]:  # риск на сделку, выбранный подписчиком
             await self.conn.execute("ALTER TABLE trade_accounts ADD COLUMN risk_pct REAL")
+        cur = await self.conn.execute("PRAGMA table_info(trade_accounts)")
+        bcols = [r[1] for r in await cur.fetchall()]
+        for c in ("boost_start", "boost_goal"):  # режим «Разгон»: баланс при включении и цель (пусто — выкл.)
+            if c not in bcols:
+                await self.conn.execute(f"ALTER TABLE trade_accounts ADD COLUMN {c} REAL")
         cur = await self.conn.execute("PRAGMA table_info(auto_trades)")
         acols = [r[1] for r in await cur.fetchall()]
         for c, typ in RESULT_COLUMNS:  # итог сделки у брокера (MetaApi): цены входа/выхода, прибыль
@@ -869,6 +874,18 @@ class DB:
         """Риск на сделку для обычного счёта, % средств (None — как у всех, AUTOTRADE_RISK_PCT)."""
         await self.conn.execute("UPDATE trade_accounts SET risk_pct=? WHERE id=?", (risk_pct, aid))
         await self.conn.commit()
+
+    async def set_boost(self, aid: int, start: float | None, goal: float | None = None) -> None:
+        """Режим «Разгон» счёта: start — баланс при включении, goal — баланс-цель; None — выключить."""
+        await self.conn.execute("UPDATE trade_accounts SET boost_start=?, boost_goal=? WHERE id=?",
+                                (start, goal if start is not None else None, aid))
+        await self.conn.commit()
+
+    async def open_trades_on(self, aid: int) -> int:
+        """Сколько сделок бота сейчас открыто на счёте."""
+        cur = await self.conn.execute("SELECT COUNT(*) FROM auto_trades WHERE account_id=? AND status='open' "
+                                      "AND signal_id>0", (aid,))
+        return int((await cur.fetchone())[0])
 
     async def set_trade_enabled(self, aid: int, enabled: bool) -> None:
         await self.conn.execute("UPDATE trade_accounts SET enabled=? WHERE id=?", (int(enabled), aid))

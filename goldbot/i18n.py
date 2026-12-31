@@ -1973,6 +1973,88 @@ RISK_TEXTS: dict[str, dict[str, str]] = {
 for _lang, _texts in RISK_TEXTS.items():
     TEXTS[_lang].update(_texts)
 
+
+# ── режим «🚀 Разгон» обычного счёта (reports/boost_research.md) ─────────────
+BOOST_TEXTS: dict[str, dict[str, str]] = {
+    "ru": {
+        "at_boost_btn_off": "🚀 Разгон: выкл · {login}",
+        "at_boost_btn_on": "🚀 Разгон: ВКЛ ✅ · {login}",
+        "at_boost_line": "\n🚀 Разгон: начало {start} {cur} → цель {goal} {cur}",
+        "at_boost_on": "🚀 <b>Разгон включён · счёт {login}</b>\n\n"
+                       "• Риск <b>{risk}%</b> на сделку, лот растёт вместе с депозитом\n"
+                       "• Не больше {n} сделок сразу\n"
+                       "• Цель: <b>{start} → {goal} {cur}</b> (×{x}) — дальше разгон выключится сам\n"
+                       "• Защита: баланс {stop} {cur} (−{pct}%) — разгон тоже выключится\n\n"
+                       "По истории 2024–2026 гг. так депозит вырастал в 10 раз примерно в 8 запусках из 10, "
+                       "в среднем за 5–6 месяцев; примерно в 1 из 20 раньше срабатывала защита −50 %. "
+                       "Риск выше 2 % проверили: ×10 бывает реже, а слив чаще, поэтому разгон идёт на 2 %. "
+                       "Прошлые результаты не гарантируют будущих.\n\nВыключить — та же кнопка.",
+        "at_boost_small": "\n\n⚠️ <b>Маленький депозит на обычном счёте.</b> Самый маленький лот 0.01 при обычном "
+                          "стопе ≈ <b>{risk}%</b> счёта за сделку — это намного больше нормы, на истории такой "
+                          "депозит падал вдвое примерно в половине запусков. Для разгона $100 откройте "
+                          "<b>центовый счёт</b> (Exness Standard Cent и т.п.): там лот можно считать точно.",
+        "at_boost_off": "Разгон на счёте <b>{login}</b> выключен. Риск снова <b>{risk}%</b> на сделку.",
+        "at_boost_nobal": "Не получилось узнать баланс счёта <b>{login}</b>. Попробуйте ещё раз через минуту.",
+        "at_boost_goal": "🎉 <b>Цель разгона достигнута · счёт {login}</b>\n\n{start} → <b>{balance} {cur}</b> "
+                         "(×{x}). Разгон выключен, дальше обычный риск. Хотите ещё — включите снова.",
+        "at_boost_stop": "🛡 <b>Защита разгона · счёт {login}</b>\n\nБаланс {balance} {cur} (начало {start}). "
+                         "Разгон выключен, дальше обычный риск.",
+        "at_e_boost_max": "в разгоне уже открыто {n} сделки, новую бот не открывает",
+    },
+    "en": {
+        "at_boost_btn_off": "🚀 Boost: off · {login}",
+        "at_boost_btn_on": "🚀 Boost: ON ✅ · {login}",
+        "at_boost_line": "\n🚀 Boost: start {start} {cur} → goal {goal} {cur}",
+        "at_boost_on": "🚀 <b>Boost is on · account {login}</b>\n\n"
+                       "• Risk <b>{risk}%</b> per trade, the lot grows with the deposit\n"
+                       "• At most {n} trades at once\n"
+                       "• Goal: <b>{start} → {goal} {cur}</b> (×{x}), then boost turns off by itself\n"
+                       "• Protection: at a balance of {stop} {cur} (−{pct}%) boost also turns off\n\n"
+                       "On 2024–2026 history this grew the deposit 10× in about 8 runs out of 10, "
+                       "in 5–6 months on average; in about 1 run in 20 the −50% protection came first. "
+                       "We tested risk above 2%: 10× happens less often and blow-ups more often, so boost uses 2%. "
+                       "Past results do not guarantee future ones.\n\nTo turn it off, tap the same button.",
+        "at_boost_small": "\n\n⚠️ <b>Small deposit on a standard account.</b> The smallest lot 0.01 with a usual "
+                          "stop ≈ <b>{risk}%</b> of the account per trade, far above normal; on history such a "
+                          "deposit halved in about half of the runs. To boost $100, open a <b>cent account</b> "
+                          "(Exness Standard Cent etc.): there the lot can be sized exactly.",
+        "at_boost_off": "Boost on account <b>{login}</b> is off. Risk is back to <b>{risk}%</b> per trade.",
+        "at_boost_nobal": "Could not get the balance of account <b>{login}</b>. Please try again in a minute.",
+        "at_boost_goal": "🎉 <b>Boost goal reached · account {login}</b>\n\n{start} → <b>{balance} {cur}</b> "
+                         "(×{x}). Boost is off, normal risk from now on. Want more? Turn it on again.",
+        "at_boost_stop": "🛡 <b>Boost protection · account {login}</b>\n\nBalance {balance} {cur} (start {start}). "
+                         "Boost is off, normal risk from now on.",
+        "at_e_boost_max": "boost already has {n} trades open, the bot does not open a new one",
+    },
+    "uz": {
+        "at_boost_btn_off": "🚀 Tezlashtirish: oʻchiq · {login}",
+        "at_boost_btn_on": "🚀 Tezlashtirish: YONIQ ✅ · {login}",
+        "at_boost_line": "\n🚀 Tezlashtirish: boshlanish {start} {cur} → maqsad {goal} {cur}",
+        "at_boost_on": "🚀 <b>Tezlashtirish yoqildi · hisob {login}</b>\n\n"
+                       "• Har savdoga <b>{risk}%</b> xavf, lot depozit bilan birga oʻsadi\n"
+                       "• Bir vaqtda {n} tadan ortiq savdo yoʻq\n"
+                       "• Maqsad: <b>{start} → {goal} {cur}</b> (×{x}), keyin oʻzi oʻchadi\n"
+                       "• Himoya: balans {stop} {cur} (−{pct}%) boʻlsa ham oʻchadi\n\n"
+                       "2024–2026 tarixida depozit 10 baravar taxminan 10 ta urinishdan 8 tasida oʻsgan, "
+                       "oʻrtacha 5–6 oyda; taxminan 20 tadan 1 tasida avval −50 % himoya ishlagan. "
+                       "2 % dan yuqori xavf tekshirildi: ×10 kamroq, yoʻqotish koʻproq, shuning uchun 2 %. "
+                       "Oʻtgan natijalar kelajakni kafolatlamaydi.\n\nOʻchirish uchun oʻsha tugmani bosing.",
+        "at_boost_small": "\n\n⚠️ <b>Oddiy hisobda kichik depozit.</b> Eng kichik lot 0.01 oddiy stopda ≈ "
+                          "<b>{risk}%</b> hisobni xavf ostiga qoʻyadi, bu me'yordan ancha koʻp; tarixda bunday depozit "
+                          "taxminan yarim urinishda ikki baravar kamaygan. $100 ni tezlashtirish uchun "
+                          "<b>sentli hisob</b> oching (Exness Standard Cent va h.k.): u yerda lot aniq hisoblanadi.",
+        "at_boost_off": "<b>{login}</b> hisobida tezlashtirish oʻchirildi. Xavf yana <b>{risk}%</b>.",
+        "at_boost_nobal": "<b>{login}</b> hisobi balansini bilib boʻlmadi. Bir daqiqadan keyin qayta urinib koʻring.",
+        "at_boost_goal": "🎉 <b>Tezlashtirish maqsadiga yetildi · hisob {login}</b>\n\n{start} → "
+                         "<b>{balance} {cur}</b> (×{x}). Tezlashtirish oʻchdi, endi oddiy xavf. Yana xohlasangiz — qayta yoqing.",
+        "at_boost_stop": "🛡 <b>Tezlashtirish himoyasi · hisob {login}</b>\n\nBalans {balance} {cur} "
+                         "(boshlanish {start}). Tezlashtirish oʻchdi, endi oddiy xavf.",
+        "at_e_boost_max": "tezlashtirishda allaqachon {n} ta savdo ochiq, bot yangisini ochmaydi",
+    },
+}
+for _lang, _texts in BOOST_TEXTS.items():
+    TEXTS[_lang].update(_texts)
+
 # оповещения о цене (goldbot/price_alerts.py)
 ALERT_TEXTS: dict[str, dict[str, str]] = {
     "ru": {

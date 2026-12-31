@@ -431,6 +431,13 @@ class AutoTrader:
     day_side: bool = False
     dd_pct: float = 0.0
     dd_mult: float = 0.5
+    # режим «Разгон» (кнопка у обычного счёта): свой риск, не больше boost_max_open сделок бота сразу; баланс
+    # boost_goal или упал на boost_stop_pct % от начала — выключается сам, событие в boost_events (сообщит бот)
+    boost_risk_pct: float = 2.0
+    boost_max_open: int = 3
+    boost_goal_x: float = 10.0
+    boost_stop_pct: float = 50.0
+    boost_events: list = field(default_factory=list)
     _reopen: dict = field(default_factory=dict)   # (сигнал, счёт) → сколько раз сверка уже открывала заново
     _opening: set = field(default_factory=set)    # (сигнал, счёт), по которым ордер сейчас отправляется
     _dup_seen: set = field(default_factory=set)   # лишние позиции, о которых сверка уже сообщила
@@ -574,12 +581,46 @@ class AutoTrader:
         return True
 
     def account_risk(self, acc: dict) -> float:
-        """Риск на сделку обычного счёта, %: выбранный подписчиком (кнопка «Риск») или общий risk_pct."""
+        """Риск на сделку обычного счёта, %: в режиме «Разгон» — boost_risk_pct, иначе выбранный подписчиком
+        (кнопка «Риск») или общий risk_pct."""
+        if self.boosting(acc):
+            return self.boost_risk_pct
         try:
             pct = float(acc.get("risk_pct") or 0)
         except (TypeError, ValueError):
             pct = 0.0
         return pct if pct > 0 else self.risk_pct
+
+    def boosting(self, acc: dict) -> bool:
+        """Счёт в режиме «Разгон» (только обычный счёт и только если режим есть)."""
+        return bool(self.boost_risk_pct > 0 and acc.get("boost_start") and acc.get("prop_plan") not in pr.PLANS)
+
+    async def boost_on(self, acc: dict, balance: float) -> float:
+        """Включает «Разгон» от текущего баланса; возвращает баланс-цель."""
+        goal = round(balance * self.boost_goal_x, 2)
+        await self.db.set_boost(acc["id"], round(balance, 2), goal)
+        return goal
+
+    async def _boost_check(self, acc: dict, info: dict) -> dict:
+        """Перед сделкой на счёте в «Разгоне»: цель достигнута или сработала защита — выключаем режим (сделка пойдёт с
+        обычным риском) и запоминаем событие; на счёте уже boost_max_open сделок бота — MetaApiError BOOST_MAX."""
+        if not self.boosting(acc):
+            return acc
+        bal = float(info.get("balance") or info.get("equity") or 0)
+        start, goal = float(acc["boost_start"]), float(acc.get("boost_goal") or 0)
+        kind = ""
+        if goal and bal >= goal:
+            kind = "goal"
+        elif self.boost_stop_pct > 0 and bal <= start * (1 - self.boost_stop_pct / 100):
+            kind = "stop"
+        if kind:
+            await self.db.set_boost(acc["id"], None)
+            self.boost_events.append({"uid": acc["user_id"], "aid": acc["id"], "login": acc["login"], "kind": kind,
+                                      "start": start, "balance": bal, "currency": info.get("currency") or ""})
+            return {**acc, "boost_start": None, "boost_goal": None}
+        if self.boost_max_open > 0 and await self.db.open_trades_on(acc["id"]) >= self.boost_max_open:
+            raise MetaApiError(f"boost: {self.boost_max_open} trades already open", "BOOST_MAX")
+        return acc
 
     async def statuses(self, uid: int) -> list[dict]:
         """Все счета подписчика с балансом и средствами."""
@@ -769,6 +810,8 @@ class AutoTrader:
         if acc.get("prop_plan") and not min_lot:
             vol = await self._prop_volume(acc, info, spec, sl_dist, strong, direction, key)
         else:
+            if not min_lot:
+                acc = await self._boost_check(acc, info)
             risk = self.account_risk(acc) * (1.0 if min_lot else size)
             if not min_lot:
                 risk *= await self._day_guard(acc, info, direction)
@@ -1403,7 +1446,7 @@ def _bot_side(p: dict) -> int:
 
 
 # ошибки, после которых сверка не открывает сделку повторно: нет денег, лимиты проп-счёта, счёт не тот
-NO_REOPEN = {"EMPTY", "NO_MONEY", "TRADE_RETCODE_NO_MONEY", "PROP_LIMIT", "PROP_DAY_LOSS", "DAY_LOSS", "DAY_SIDE", "PROP_SIDE",
+NO_REOPEN = {"EMPTY", "NO_MONEY", "TRADE_RETCODE_NO_MONEY", "PROP_LIMIT", "PROP_DAY_LOSS", "DAY_LOSS", "BOOST_MAX", "DAY_SIDE", "PROP_SIDE",
              "DUPLICATE", "SENT", "NO_ACCOUNT",
              "REAL_NOT_ALLOWED", "DEMO_NOT_ALLOWED", "READ_ONLY", "BROKER_SETUP", "TRADE_RETCODE_TRADE_DISABLED"}
 
