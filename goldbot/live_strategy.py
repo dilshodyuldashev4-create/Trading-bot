@@ -9,6 +9,7 @@ import pandas as pd
 
 from .i18n import t
 from .strategies.fvg_bos import fvg_bos_signals
+from .strategies.flat import KC_ADX, ST_ADX, keltner_h1, stoch_h1
 from .strategies.ifvg import double_fvg_h1
 from .strategies.popular import days_breakout, donchian_breakout, donchian_h1, kama_h4, klinger_h4, prev_day_rebound
 from .strategies.research import squeeze_breakout, swing_sweep
@@ -25,6 +26,9 @@ class LiveStrategy:
     daily_trend: bool = False   # сигналы только по дневному тренду (close последнего закрытого дня vs EMA50)
     # несколько стратегий сразу: фильтр тренда к каждой, берётся первая сработавшая по тренду
     parts: tuple = ()
+    # стратегия для флэта: сигнал только когда ADX(14) последней закрытой H4 ниже flat_adx (движок проверяет
+    # по свечам H4, goldbot/strategies/flat.py). 0 — без проверки
+    flat_adx: float = 0.0
 
 
 def _combo(df: pd.DataFrame) -> np.ndarray:
@@ -38,7 +42,8 @@ def _fvg_raw(df: pd.DataFrame) -> np.ndarray:
 
 
 # Ключи стратегий с общим описанием «что ждёт бот» (тренд + текст exp_<key>)
-GENERIC = {"squeeze", "donchian", "fvg_m15", "liq_m15", "amd", "asia", "donchian_h1", "days5", "kama_h4", "klinger_h4", "pdl", "fvg2_h1"}
+GENERIC = {"squeeze", "donchian", "fvg_m15", "liq_m15", "amd", "asia", "donchian_h1", "days5", "kama_h4", "klinger_h4", "pdl", "fvg2_h1",
+           "kc_flat", "st_flat"}
 
 STRATEGIES = {
     "combo": LiveStrategy(
@@ -100,6 +105,16 @@ STRATEGIES = {
     "fvg2_h1": LiveStrategy(
         "fvg2_h1", "Два FVG пересекаются (H1)", "15min", double_fvg_h1,
         "Бэктест XAUUSD 12.2023–08.2026, стоп 2 ATR, 50% на +1R, безубыток, тейк 3R: 78 сделок, +0.14R в среднем"),
+    # reports/range_regime_research.md: стратегии только для флэта (ADX H4 низкий) — бот +1252 % вместо +1180 %,
+    # просадка 21.9 % вместо 25.6 %, лучше на обеих половинах истории, со стрессом и на зеркале. На проп-счета не идут
+    "kc_flat": LiveStrategy(
+        "kc_flat", "Флэт: отбой от канала Кельтнера H1", "15min", keltner_h1,
+        "Бэктест XAUUSD 12.2023–08.2026, стоп 2 ATR, 50% на +1R, безубыток, тейк 3R: 50 сделок, в плюсе 62%, +16R",
+        flat_adx=KC_ADX),
+    "st_flat": LiveStrategy(
+        "st_flat", "Флэт: стохастик H1 выходит из зоны 20 / 80", "15min", stoch_h1,
+        "Бэктест XAUUSD 12.2023–08.2026, стоп 2 ATR, 50% на +1R, безубыток, тейк 3R: 53 сделки, в плюсе 64%, +16R",
+        flat_adx=ST_ADX),
     # повторный вход после выноса стопа даёт движок (SignalEngine.reentry_direction), reports/reentry_research.md
     "re": LiveStrategy(
         "re", "Повторный вход после выноса стопа", "15min", lambda df: np.zeros(len(df), dtype=np.int8),
@@ -114,7 +129,7 @@ STRATEGIES = {
 # STRATEGY=all — самые прибыльные стратегии на M15 (по одной на сетап, чтобы один и тот же сигнал не приходил
 # дважды). У каждой не больше одной открытой сделки, а встречный сигнал (против открытой сделки) не даётся.
 PORTFOLIO = ("squeeze", "donchian", "fvg_m15", "liq_m15", "amd", "asia", "donchian_h1", "days5", "kama_h4", "klinger_h4",
-             "pdl", "fvg2_h1")
+             "pdl", "fvg2_h1", "kc_flat", "st_flat")
 
 
 def resolve_keys(spec: str) -> list[str]:
