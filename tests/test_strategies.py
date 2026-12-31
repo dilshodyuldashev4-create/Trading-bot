@@ -205,6 +205,39 @@ class NewStrategiesTests(unittest.TestCase):
         self.assertFalse(STRATEGIES["fvg2_h1"].daily_trend)
         self.assertIn("fvg2_h1", NO_PROP_KEYS)           # на проп-счета не идёт
 
+    def test_flat_strategies(self):
+        """kc_flat / st_flat: вход на закрытии часа и только во флэте (ADX H4 ниже порога)."""
+        from goldbot.engine import NO_PROP_KEYS
+        from goldbot.live_strategy import PORTFOLIO, STRATEGIES
+        from goldbot.strategies.flat import h4_is_flat, keltner_flat, keltner_h1, stoch_flat, stoch_h1
+        rng = np.random.default_rng(1)
+        n = 4 * 24 * 60
+        idx = pd.date_range("2025-03-03 00:00", periods=n, freq="15min")
+        # боковик: синусоида с шумом — ADX низкий, цена ходит от края к краю
+        c = 2000 + 8 * np.sin(np.arange(n) / 40) + rng.normal(0, 0.6, n).cumsum() * 0.05
+        o = np.r_[c[0], c[:-1]]
+        df = pd.DataFrame({"open": o, "high": np.maximum(o, c) + 0.4, "low": np.minimum(o, c) - 0.4, "close": c,
+                           "volume": 1.0, "spread": 0.0}, index=idx)
+        for raw, full in ((keltner_h1, keltner_flat), (stoch_h1, stoch_flat)):
+            r, f = raw(df), full(df)
+            hit = np.nonzero(r)[0]
+            self.assertTrue(len(hit) > 0)
+            self.assertTrue((idx[hit].minute == 45).all())        # только на свече M15, которой закрывается час
+            self.assertTrue(np.isin(np.nonzero(f)[0], hit).all())  # флэт только убирает сигналы
+            self.assertEqual(raw(df.iloc[:-1])[-1], 0)            # незакрытый час сигнала не даёт
+        # тренд: цена растёт ровно — ADX высокий, флэта нет
+        up = df.assign(open=df.open + np.arange(n) * 0.5, high=df.high + np.arange(n) * 0.5,
+                       low=df.low + np.arange(n) * 0.5, close=df.close + np.arange(n) * 0.5)
+        h4 = up.resample("4h", label="left", closed="left").agg(
+            {"open": "first", "high": "max", "low": "min", "close": "last"}).dropna()
+        self.assertFalse(h4_is_flat(h4, up.index[-1], 20))
+        self.assertEqual(keltner_flat(up).sum() + abs(stoch_flat(up)).sum(), 0)
+        for key in ("kc_flat", "st_flat"):
+            self.assertIn(key, PORTFOLIO)
+            self.assertIn(key, NO_PROP_KEYS)                         # на проп-счета не идут
+            self.assertGreater(STRATEGIES[key].flat_adx, 0)
+            self.assertFalse(STRATEGIES[key].daily_trend)
+
     def test_kama_h4_signal_on_h4_close_only(self):
         from goldbot.live_strategy import PORTFOLIO, STRATEGIES
         from goldbot.strategies.popular import kama_h4

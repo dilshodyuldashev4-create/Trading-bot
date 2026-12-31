@@ -23,6 +23,7 @@ from .i18n import DEFAULT, per_lang, t
 from .indicators import adx, atr, pin_bar
 from .live_strategy import STRATEGIES, LiveStrategy, daily_trend_side, expected_setup, resolve_keys
 from .market import TF_MINUTES, Provider
+from .strategies.flat import h4_is_flat
 from .volume_profile import wall_blocks
 
 log = logging.getLogger(__name__)
@@ -30,7 +31,8 @@ log = logging.getLogger(__name__)
 CANDLES = 1000  # свечей на запрос: хватает на EMA200 и на вчерашний день даже на M5
 # стратегии, сигналы которых не идут на проп-счета и в проп-сигналы (повторный вход, отбой от уровней прошлого дня,
 # два FVG на H1 — на проп-челлендже не проверены)
-NO_PROP_KEYS = frozenset({"re", "pdl", "fvg2_h1"})
+# стратегии для флэта kc_flat / st_flat — тоже не проверены на проп-челлендже
+NO_PROP_KEYS = frozenset({"re", "pdl", "fvg2_h1", "kc_flat", "st_flat"})
 
 
 @dataclass
@@ -793,6 +795,8 @@ class SignalEngine:
         if last_bar is None:
             return None  # не шлём старый сигнал при первом запуске
         raw = await self.direction(df, now, st)
+        if raw and st.flat_adx > 0 and not await self.is_flat(st, now, cache, bar):
+            raw = 0  # стратегия для флэта, а рынок в тренде
         prop_only = bool(raw) and self.adx_filtered(st, df)
         if raw and not prop_only:
             self.recent[st.key] = (bar, raw)
@@ -1124,6 +1128,15 @@ class SignalEngine:
             return next(x for x in raw if x)
         trend = await self.daily_trend(now)
         return next((x for x in raw if x and x == trend), 0)
+
+    async def is_flat(self, st: LiveStrategy, now: pd.Timestamp, cache: dict, bar: pd.Timestamp) -> bool:
+        """Флэт для стратегии st (reports/range_regime_research.md): ADX(14) последней H4, закрытой к началу свечи
+        bar, ниже st.flat_adx. Ошибка данных — не флэт (сигнал пропускаем)."""
+        try:
+            return h4_is_flat(await self._candles("4h", now, cache), bar, st.flat_adx)
+        except Exception:  # noqa: BLE001
+            log.exception("flat check (%s)", st.key)
+            return False
 
     async def daily_trend(self, now: pd.Timestamp) -> int:
         """Дневной тренд по EMA50 (запрашиваем дневные свечи только когда он нужен, один раз за день UTC)."""
